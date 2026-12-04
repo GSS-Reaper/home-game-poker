@@ -12,6 +12,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <link rel="icon" href="icons/icon-192.png">
+<link rel="preload" href="fonts/playfair-700.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -79,7 +80,7 @@
   <!-- ============ TABLE ============ -->
   <section id="table-screen" class="screen hidden">
     <div class="room">
-      <div class="wall"></div><div class="floor"></div><div class="lamp"></div>
+      <div class="wall"></div><div class="bokeh"></div><div class="photo" id="room-photo"></div><div class="glow"></div><div class="shade"></div>
     </div>
     <header class="table-head">
       <button class="icon-btn" id="btn-leave" aria-label="Leave table">‹ Leave</button>

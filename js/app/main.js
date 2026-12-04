@@ -8,10 +8,15 @@ import { RANKS, rank, suit } from '../engine/cards.js';
 const $ = id => document.getElementById(id);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const VERSION = 'v2.0.1';
+const VERSION = 'v2.1.0';
 const READ_LABEL = { bluffs_big: 'bluff with big bets', always_stabs: 'bet whenever checked to', folds_to_pressure: 'fold under pressure', calls_everything: 'call everything', raise_means_monster: 'only raise with monsters', big_means_strong: 'bet big when strong', snap_is_weak: 'act fast when weak', tight_player: 'only play premium hands' };
 
 const game = new Game();
+// optional painted artwork: images/art.json lists what exists, e.g. {"portraits":{"Dot":"images/portraits/dot.jpg"},"rooms":{"kitchen":"..."},"dealer":"..."}
+let ART = { portraits: {}, rooms: {}, dealer: null };
+fetch('images/art.json').then(r => r.ok ? r.json() : null).then(j => { if (j) ART = { portraits: {}, rooms: {}, ...j }; }).catch(() => {});
+function faceHTML(nameKey, look, size) { const src = ART.portraits[nameKey]; return src ? `<img src="${esc(src)}" alt="">` : portrait(look, size, { bg: '#2a221c' }); }
+function setRoomPhoto(venue) { const el = $('room-photo'); const src = ART.rooms[venue.id]; if (src) { el.style.backgroundImage = `url("${src}")`; el.classList.add('on'); } else el.classList.remove('on'); }
 const log = new Log();
 let sit = null;              // current Sitting
 let ui = null;               // per-sitting UI state
@@ -89,9 +94,9 @@ function confirmTourney(level) {
 }
 
 // ======================================================================= table setup
-const SEAT_POS = [[50, 89], [11, 70], [11, 37], [24, 14], [76, 14], [89, 54]];   // % of the felt area
+const SEAT_POS = [[50, 90], [10, 68], [10, 36], [27, 14], [73, 14], [90, 52]];   // % of the felt area
 const CENTER = [50, 47];
-const FRONT_POS = [[50, 70], [28, 63], [28, 31], [33, 27], [67, 27], [72, 64]];   // where shown cards sit, clear of the board
+const FRONT_POS = [[50, 70], [27, 65], [24, 28], [44, 27], [68, 29], [73, 65]];   // where shown cards sit, clear of the board
 const lerp = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
 
 function startSitting(mode, cfg) {
@@ -104,7 +109,8 @@ function startSitting(mode, cfg) {
   const venue = venueById(sit.venueId);
   applyVenue(document.documentElement, venue);
   $('venue-name').textContent = venue.name;
-  $('dealer').innerHTML = dealerPortrait(56, venue);
+  $('dealer').innerHTML = ART.dealer ? `<img src="${esc(ART.dealer)}" alt="Dealer" style="width:100%;height:100%;object-fit:cover">` : dealerPortrait(46, venue);
+  setRoomPhoto(venue);
   buildSeats();
   setBlindsLabel();
   showBetween(false);
@@ -123,6 +129,14 @@ function startSitting(mode, cfg) {
 const fmt = c => sit?.mode === 'tourney' ? chipsFmt(c) : money(c);
 const name = s => sit.table.players[s].name;
 
+async function blindsBanner(n) {
+  const el = document.createElement('div'); el.className = 'banner';
+  el.innerHTML = `<div class="banner-kicker">Level ${n.level + 1}</div><div class="banner-title">Blinds up</div><div class="banner-sub">${fmt(n.sb)} / ${fmt(n.bb)}</div>`;
+  $('table-screen').appendChild(el);
+  $('blinds').classList.add('pulse'); setTimeout(() => $('blinds').classList.remove('pulse'), 3000);
+  try { navigator.vibrate?.(60); } catch { }
+  await sleep(2300); el.classList.add('out'); await sleep(450); el.remove();
+}
 function setBlindsLabel() {
   const t = sit.table;
   let s = `Blinds ${fmt(t.sb)}/${fmt(t.bb)}`;
@@ -142,7 +156,7 @@ function buildSeats() {
     const edge = x < 20 ? 'edge-left' : x > 80 ? 'edge-right' : '';
     return `<div class="seat ${edge}" id="seat-${i}" data-seat="${i}" style="left:${x}%;top:${y}%">
       <div class="status hidden"></div>
-      <div class="face">${portrait(i ? ap.char.look : youLook(), 52, { bg: '#ffffff18' })}</div>
+      <div class="face">${i ? faceHTML(ap.name, ap.char.look, 50) : faceHTML('_you', youLook(), 50)}</div>
       <div class="think"><i></i><i></i><i></i></div>
       <div class="cards mini ${x > 50 ? 'right' : 'left'}"></div>
       <div class="plate"><div class="name">${esc(p.name)}</div><div class="stack"></div>${ap && S.testing ? `<div class="type">${esc(ap.char.archLabel)}</div>` : ''}</div>
@@ -161,6 +175,8 @@ function setStatus(s, text, cls = '') {
   const el = seatEl(s)?.querySelector('.status'); if (!el) return;
   if (!text) { el.classList.add('hidden'); return; }
   el.className = 'status ' + cls; el.textContent = text;
+  clearTimeout(el._t);
+  if (cls !== 'win' && text !== 'All-in') el._t = setTimeout(() => el.classList.add('fade'), 1800);
 }
 function bubble(s, text) {
   const el = seatEl(s); if (!el) return;
@@ -173,7 +189,7 @@ function bubble(s, text) {
 function cardHTML(c, extra = '') {
   if (c == null) return `<div class="cardf back ${extra}"></div>`;
   const r = RANKS[rank(c)], s = '♣♦♥♠'[suit(c)];
-  return `<div class="cardf ${suit(c) === 1 || suit(c) === 2 ? 'red' : ''} ${extra}"><span class="r">${r === 'T' ? '10' : r}</span><span class="s">${s}</span></div>`;
+  return `<div class="cardf ${suit(c) === 1 || suit(c) === 2 ? 'red' : ''} ${extra}"><span class="r">${r === 'T' ? '10' : r}</span><span class="s">${s}</span><span class="big">${s}</span></div>`;
 }
 function frontCards(s, cards, label = '') {
   let el = $('front-' + s);
@@ -192,12 +208,12 @@ function seatCards(s, cards, show) {
 }
 
 // ---------------------------------------------------------------- chips
-const CHIP_COLORS = ['#e9e4d8', '#c8322b', '#2e6fb0', '#2f8a4f', '#1c1c1c', '#7b3fa0', '#e9a03c'];
+const CHIP_COLORS = ['#7a7a80', '#b3262a', '#1f5fa8', '#23804a', '#1c1c1c', '#6a2f96', '#d08a1e'];
 function chipStack(amount) {
   const bb = sit.table.bb || 1;
   const units = Math.max(1, Math.min(6, Math.round(Math.log2(1 + amount / bb * 1.5))));
   const col = CHIP_COLORS[Math.min(CHIP_COLORS.length - 1, Math.max(0, Math.floor(Math.log10(Math.max(1, amount / bb)) * 2.2)))];
-  let h = ''; for (let i = 0; i < units; i++) h += `<div class="chip" style="top:${-i * 3}px;background:${i % 2 ? col : CHIP_COLORS[(CHIP_COLORS.indexOf(col) + 2) % CHIP_COLORS.length]}"></div>`;
+  let h = ''; for (let i = 0; i < units; i++) h += `<div class="chip" style="top:${-i * 3}px;--c:${i % 3 === 2 ? CHIP_COLORS[(CHIP_COLORS.indexOf(col) + 2) % CHIP_COLORS.length] : col}"></div>`;
   return `<div class="chips">${h}</div>`;
 }
 function betPos(s) { return lerp(SEAT_POS[s], CENTER, s === 0 ? .4 : s === 3 || s === 4 ? .42 : .5); }
@@ -250,8 +266,15 @@ function nextHand() {
   if (sit.mode === 'tourney') { const ts = sit.tourneyState(); if (ts.humanOut || ts.over) return tourneyOver(); }
   if (ui.leaveAfter) return leaveTable();
   const notes = sit.prepareHand();
-  for (const n of notes) { addLog(esc(n.text)); if (n.seat > 0) bubble(n.seat, n.text.includes('re-buy') ? 'Rebuy!' : 'Topping up.'); else toast(n.text); }
+  const blindsUp = notes.find(n => n.kind === 'blinds');
+  for (const n of notes) { addLog(esc(n.text)); if (n.seat > 0) bubble(n.seat, n.text.includes('re-buy') ? 'Rebuy!' : 'Topping up.'); else if (n.kind !== 'blinds') toast(n.text); }
+  if (blindsUp) { ui.busy = true; setBlindsLabel(); return blindsBanner(blindsUp).then(() => startHand()); }
+  startHand();
+}
+function startHand() {
+  ui.busy = false;
   setBlindsLabel();
+  if (sit.mode === 'tourney' && game.settings.risingBlinds && sit.blindLevel < BLIND_LEVELS.length - 1 && HANDS_PER_LEVEL - (sit.handsHere % HANDS_PER_LEVEL) === 1) toast('Last hand at these blinds — they go up next hand.');
   ui.handOver = false; ui.folded = new Set(); ui.fast = false; $('ffwd').classList.add('hidden');
   ui.gen = sit.table.playHand();
   ui.busy = true;
@@ -357,7 +380,6 @@ async function animate(ev) {
       setStatus(ev.seat, `Wins ${fmt(ev.amount)}`, 'win'); seatEl(ev.seat).classList.add('winner-glow'); $('front-' + ev.seat)?.classList.add('winner');
       await pushPot(ev.seat, ev.amount);
       addLog(`<b>${ev.seat === 0 ? 'You win' : esc(name(ev.seat)) + ' wins'} ${fmt(ev.amount)}</b>${ev.category ? ' with ' + ev.category : ''}`);
-      $('table-msg').textContent = `${ev.seat === 0 ? 'You win' : name(ev.seat) + ' wins'} ${fmt(ev.amount)}${ev.category ? ' — ' + ev.category : ''}`;
       break;
     }
     case 'bonus': {
@@ -589,7 +611,7 @@ function openPlayer(seat) {
   const rel = ap.relations[S.humanName];
   const el = $('sheet-player');
   el.innerHTML = `<div class="sheet-grip"></div>
-    <div class="profile-head"><div class="face">${portrait(ap.char.look, 76)}</div>
+    <div class="profile-head"><div class="face">${ART.portraits[ap.name] ? `<img src="${esc(ART.portraits[ap.name])}" style="width:100%;height:100%;object-fit:cover">` : portrait(ap.char.look, 76)}</div>
       <div><h3>${esc(ap.name)}</h3><div class="muted">${esc(p.bio)}</div>${S.testing ? `<div style="margin-top:6px"><span class="pill">${esc(p.type)}</span><span class="pill">skill ${p.skill}</span></div>` : ''}</div></div>
     ${S.testing ? `<p class="hint small" style="margin-top:12px">${esc(p.blurb)}</p>` : ''}
     <dl class="kv"><dt>Stack</dt><dd>${fmt(sit.table.stacks[seat])}</dd><dt>Mood</dt><dd>${esc(p.mood)}</dd>

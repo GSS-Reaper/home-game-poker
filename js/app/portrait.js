@@ -3,7 +3,9 @@
 const SKIN = ['#f6d7c3', '#eac2a1', '#d9a47f', '#b97f58', '#8d5a3b', '#5e3b27'];
 const SKIN_SHADE = ['#e9c3ab', '#dcae89', '#c68f6a', '#a36c48', '#784a30', '#4c2f1f'];
 
+let UID = 0;
 export function portrait(look = {}, size = 64, opts = {}) {
+  const u = 'p' + (UID++);
   const s = Math.max(0, Math.min(5, look.skin ?? 1));
   const skin = SKIN[s], shade = SKIN_SHADE[s];
   const hc = look.hairColor ?? '#3b2a1e';
@@ -13,18 +15,22 @@ export function portrait(look = {}, size = 64, opts = {}) {
   const shirt = look.shirt ?? '#4a6fa5';
   const parts = [];
   // background disc
-  parts.push(`<circle cx="50" cy="50" r="50" fill="${opts.bg ?? '#ffffff14'}"/>`);
+  parts.push(`<defs><radialGradient id="${u}b" cx="50%" cy="35%" r="70%"><stop offset="0" stop-color="#5a4636"/><stop offset="1" stop-color="${opts.bg ?? '#1a1410'}"/></radialGradient>
+    <radialGradient id="${u}s" cx="38%" cy="32%" r="75%"><stop offset="0" stop-color="${skin}"/><stop offset=".75" stop-color="${skin}"/><stop offset="1" stop-color="${shade}"/></radialGradient>
+    <linearGradient id="${u}c" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${shirt}"/><stop offset="1" stop-color="#000" stop-opacity=".9"/></linearGradient></defs>`);
+  parts.push(`<circle cx="50" cy="50" r="50" fill="url(#${u}b)"/>`);
   // hair behind head
   if (hair === 'long') parts.push(`<path d="M24 46 Q22 20 50 16 Q78 20 76 46 L80 86 Q50 96 20 86 Z" fill="${hc}"/>`);
   if (hair === 'braids') parts.push(`<path d="M26 44 Q24 18 50 16 Q76 18 74 44 L78 90 L68 90 L66 60 L34 60 L32 90 L22 90 Z" fill="${hc}"/>`);
   if (hair === 'curly' && f) parts.push(`<g fill="${hc}">${[[30, 34], [40, 24], [52, 21], [64, 25], [72, 35], [26, 48], [76, 49], [28, 60], [74, 60]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="11"/>`).join('')}</g>`);
   if (hair === 'bob') parts.push(`<path d="M25 50 Q22 20 50 17 Q78 20 75 50 L76 66 Q66 70 62 62 L38 62 Q34 70 24 66 Z" fill="${hc}"/>`);
   // shoulders / shirt
-  parts.push(`<path d="M14 100 Q16 76 38 72 L62 72 Q84 76 86 100 Z" fill="${shirt}"/>`);
+  parts.push(`<path d="M14 100 Q16 76 38 72 L62 72 Q84 76 86 100 Z" fill="url(#${u}c)"/>`);
   parts.push(`<path d="M42 72 L50 82 L58 72 Z" fill="${shade}"/>`);
   // neck + head
   parts.push(`<rect x="43" y="58" width="14" height="16" rx="5" fill="${shade}"/>`);
-  parts.push(`<ellipse cx="50" cy="44" rx="${f ? 19 : 20}" ry="${f ? 22 : 23}" fill="${skin}"/>`);
+  parts.push(`<ellipse cx="50" cy="44" rx="${f ? 19 : 20}" ry="${f ? 22 : 23}" fill="url(#${u}s)"/>`);
+  parts.push(`<path d="M36 64 Q50 70 64 64 Q58 68 50 68 Q42 68 36 64 Z" fill="${shade}" opacity=".5"/>`);
   // ears
   parts.push(`<ellipse cx="${f ? 31 : 30}" cy="46" rx="3.5" ry="5" fill="${shade}"/><ellipse cx="${f ? 69 : 70}" cy="46" rx="3.5" ry="5" fill="${shade}"/>`);
   // hair on top

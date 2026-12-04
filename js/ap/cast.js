@@ -67,10 +67,26 @@ const AUTHORED = [
 ];
 
 // Name pools for procedurally generated newcomers (rotation).
-const NEW_NAMES = {
-  f: ['Ana', 'June', 'Carla', 'Nadia', 'Grace', 'Tess', 'Ivy', 'Lou', 'Maya', 'Fran', 'Joy', 'Ines', 'Rhea', 'Sam', 'Pat', 'Vi', 'Lucy', 'Dee'],
-  m: ['Frank', 'Omar', 'Nate', 'Vic', 'Lou', 'Arjun', 'Sal', 'Joe', 'Theo', 'Rudy', 'Ben', 'Kofi', 'Hal', 'Max', 'Dan', 'Jules', 'Abe', 'Carl'],
-};
+// Newcomers are fixed people (so a name always comes with the same face and portrait art).
+export const EXTRAS = [
+  { name: 'Ana', look: { age: 34, sex: 'f', hair: 'long', hairColor: '#2a1a12', skin: 2, shirt: '#3d6b8c' }, desc: 'warm smile, dark wavy hair, denim jacket' },
+  { name: 'June', look: { age: 62, sex: 'f', hair: 'bob', hairColor: '#e6e2da', skin: 0, glasses: true, shirt: '#6f8f6a' }, desc: 'silver bob, reading glasses on a chain, cardigan' },
+  { name: 'Nadia', look: { age: 41, sex: 'f', hair: 'long', hairColor: '#120c0a', skin: 3, shirt: '#2a2a2a' }, desc: 'sharp features, black blazer, gold hoop earrings' },
+  { name: 'Grace', look: { age: 29, sex: 'f', hair: 'curly', hairColor: '#1a100a', skin: 4, shirt: '#c97b3a' }, desc: 'natural curls, mustard sweater, playful expression' },
+  { name: 'Tess', look: { age: 50, sex: 'f', hair: 'bob', hairColor: '#b83a1e', skin: 0, shirt: '#2f4f4f' }, desc: 'red hair, freckles, flannel shirt' },
+  { name: 'Ivy', look: { age: 23, sex: 'f', hair: 'bun', hairColor: '#5a3a22', skin: 1, shirt: '#7a8fa8' }, desc: 'messy bun, hoodie, earbuds around her neck' },
+  { name: 'Fran', look: { age: 68, sex: 'f', hair: 'curly', hairColor: '#d9d2c8', skin: 1, glasses: true, shirt: '#8a3d5c' }, desc: 'permed white hair, big glasses, floral blouse' },
+  { name: 'Dee', look: { age: 45, sex: 'f', hair: 'braids', hairColor: '#0e0a08', skin: 5, shirt: '#b8a04a' }, desc: 'long braids, confident, gold necklace' },
+  { name: 'Frank', look: { age: 57, sex: 'm', hair: 'short', hairColor: '#7a7470', skin: 1, shirt: '#5a4a3a' }, desc: 'gray crew cut, heavy brow, work jacket' },
+  { name: 'Omar', look: { age: 38, sex: 'm', hair: 'short', hairColor: '#120c0a', skin: 3, beard: true, shirt: '#2d4a3a' }, desc: 'trimmed black beard, olive henley' },
+  { name: 'Nate', look: { age: 26, sex: 'm', hair: 'side', hairColor: '#c9a25a', skin: 0, shirt: '#3a5f8f', hat: 'cap' }, desc: 'blond, backwards cap, college sweatshirt' },
+  { name: 'Vic', look: { age: 52, sex: 'm', hair: 'slick', hairColor: '#1a1a1a', skin: 1, shirt: '#3a1f2b' }, desc: 'slicked-back hair, pinky ring, open-collar shirt' },
+  { name: 'Arjun', look: { age: 33, sex: 'm', hair: 'short', hairColor: '#0e0a08', skin: 4, glasses: true, shirt: '#4a4f5a' }, desc: 'neat hair, wire glasses, quarter-zip pullover' },
+  { name: 'Theo', look: { age: 44, sex: 'm', hair: 'curly', hairColor: '#3a2618', skin: 2, shirt: '#8a5a3a' }, desc: 'curly brown hair, easy grin, corduroy jacket' },
+  { name: 'Kofi', look: { age: 61, sex: 'm', hair: 'buzz', hairColor: '#cfcfcf', skin: 5, beard: true, shirt: '#2a3f5a' }, desc: 'gray stubble beard, calm eyes, navy sweater' },
+  { name: 'Sal', look: { age: 70, sex: 'm', hair: 'bald', hairColor: '#bdbdbd', skin: 1, shirt: '#7a2a2a', hat: 'fedora' }, desc: 'old-timer, fedora, cigar in pocket, maroon vest' },
+];
+const NEW_NAMES = { f: EXTRAS.filter(e => e.look.sex === 'f').map(e => e.name), m: EXTRAS.filter(e => e.look.sex === 'm').map(e => e.name) };
 const VOICES = ['warm', 'gruff', 'nerdy', 'friendly', 'nervous', 'showman', 'quiet', 'cocky', 'oldtimer', 'cool'];
 const BIO_BITS = {
   station: ['Loves to see a flop.', 'Will call "just to keep you honest."', 'Never met a pair he could fold.'],
@@ -167,12 +183,14 @@ export function defaultRoster(seed = 7) {
 }
 
 export function newcomer(rng, used = new Set(), arch = null, skill = null) {
-  const sex = rng.chance(.5) ? 'f' : 'm';
-  let name; let guard = 0;
-  do { name = rng.pick(NEW_NAMES[sex]); guard++; } while (used.has(name) && guard < 50);
+  const free = EXTRAS.filter(e => !used.has(e.name));
+  const ex = free.length ? rng.pick(free) : null;
+  const sex = ex ? ex.look.sex : rng.chance(.5) ? 'f' : 'm';
+  let name = ex?.name;
+  if (!name) { let i = 2; const base = rng.pick(NEW_NAMES[sex]); name = base; while (used.has(name)) name = `${base} ${i++}`; }
   used.add(name);
   arch = arch ?? rng.pick(['station', 'weekend', 'weekend', 'lagfish', 'weaktight', 'omc', 'grinder', 'gambler', 'social', 'social', 'thinker']);
-  return makeCharacter({ name, arch, skill: skill ?? undefined, look: { sex } }, rng.int(2 ** 31));
+  return makeCharacter({ name, arch, skill: skill ?? undefined, look: ex ? { ...ex.look } : { sex } }, rng.int(2 ** 31));
 }
 
 /**

@@ -192,7 +192,7 @@ export class Sitting {
     } else {
       if (S.risingBlinds) {
         const lvl = Math.min(BLIND_LEVELS.length - 1, Math.floor(this.handsHere / HANDS_PER_LEVEL));
-        if (lvl !== this.blindLevel) { this.blindLevel = lvl; const [sb, bb] = BLIND_LEVELS[lvl]; t.setBlinds(sb, bb, 0); notes.push({ seat: -1, text: `Blinds go up: ${sb}/${bb}` }); }
+        if (lvl !== this.blindLevel) { this.blindLevel = lvl; const [sb, bb] = BLIND_LEVELS[lvl]; t.setBlinds(sb, bb, 0); notes.push({ seat: -1, kind: 'blinds', level: lvl, sb, bb, text: `Blinds go up: ${sb}/${bb}` }); }
       }
     }
     return notes;
