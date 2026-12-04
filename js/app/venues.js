@@ -5,8 +5,6 @@ export const VENUES = [
     wall: 'linear-gradient(#e9dfcf, #d8ccb8)', floor: '#b99a74', felt: '#2f6b4f', rail: '#6d4b30', light: '#fff4d6', ink: '#2b2520', dealerVest: '#4b3a2c', chipRim: '#fff' },
   { id: 'basement', name: 'Basement game', blurb: 'Wood paneling, a dartboard, a mini fridge of soda.',
     wall: 'repeating-linear-gradient(90deg,#6b4a32 0 38px,#5e412c 38px 40px)', floor: '#3a3530', felt: '#25603f', rail: '#3d2b1f', light: '#ffe3a8', ink: '#f3e8d8', dealerVest: '#2a2a2a', chipRim: '#fff' },
-  { id: 'garage', name: 'Garage league', blurb: 'Folding chairs, a space heater, a trophy shelf.',
-    wall: 'linear-gradient(#8f969b,#6f777c)', floor: '#4b4f52', felt: '#1f5a6b', rail: '#2b2b2b', light: '#f0f6ff', ink: '#f1f4f6', dealerVest: '#22323f', chipRim: '#eee' },
   { id: 'legion', name: 'Legion hall', blurb: 'Flags, a long bar, the regulars\' Thursday night.',
     wall: 'linear-gradient(#3e4b5a,#2c3642)', floor: '#5b4636', felt: '#2a5a3e', rail: '#5a3b2a', light: '#ffe8c0', ink: '#eef2f6', dealerVest: '#1d2733', chipRim: '#fff' },
   { id: 'cardclub', name: 'Card club', blurb: 'Twelve tables, a brush calling names, real dealers.',
@@ -33,7 +31,7 @@ export const venueById = id => VENUES.find(v => v.id === id) ?? VENUES[0];
 
 /** cash-game room by bankroll: gets nicer as you get richer */
 export function venueForBankroll(br) {
-  const steps = [0, 300, 800, 2000, 5000, 12000, 30000, 80000, 200000, 500000, 1500000, 5000000, 20000000];
+  const steps = [0, 300, 800, 2000, 5000, 12000, 30000, 80000, 200000, 500000, 1500000, 5000000];
   let i = 0; while (i + 1 < steps.length && br >= steps[i + 1]) i++;
   return VENUES[Math.min(i, VENUES.length - 1)];
 }
