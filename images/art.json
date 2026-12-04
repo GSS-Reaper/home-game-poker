@@ -43,12 +43,12 @@
   "cardclub": "images/rooms/cardclub.jpg",
   "riverboat": "images/rooms/riverboat.jpg",
   "casino": "images/rooms/casino.jpg",
-  "highroller": "images/rooms/highroller.jpg",
   "world": "images/rooms/world.jpg",
   "mountain": "images/rooms/mountain.jpg",
   "spaceship": "images/rooms/spaceship.jpg",
   "penthouse": "images/rooms/penthouse.jpg",
-  "yacht": "images/rooms/yacht.jpg"
+  "yacht": "images/rooms/yacht.jpg",
+  "garage": "images/rooms/garage.jpg"
  },
  "dealers": [
   "images/portraits/dealer-m-full.jpg",
