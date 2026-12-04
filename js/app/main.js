@@ -9,7 +9,7 @@ import { sfx, unlockAudio, setSound } from './sound.js';
 const $ = id => document.getElementById(id);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const VERSION = 'v2.9.0';
+const VERSION = 'v2.9.1';
 const READ_LABEL = { bluffs_big: 'bluff with big bets', always_stabs: 'bet whenever checked to', folds_to_pressure: 'fold under pressure', calls_everything: 'call everything', raise_means_monster: 'only raise with monsters', big_means_strong: 'bet big when strong', snap_is_weak: 'act fast when weak', tight_player: 'only play premium hands' };
 
 const game = new Game();
@@ -522,6 +522,7 @@ function quickOptions(v) {
 }
 function renderQuick(v, canRaise) {
   clearTimeout(quickTimer); quickArmed = null;
+  const rb0 = $('btn-raise'); rb0._orig = null; delete rb0.dataset.to; rb0.classList.remove('armed');
   const q = $('quick');
   if (!canRaise) { q.classList.add('hidden'); return; }
   const opts = quickOptions(v);
@@ -536,8 +537,16 @@ function renderQuick(v, canRaise) {
     q.querySelectorAll('.qb').forEach(x => { x.classList.remove('confirm'); x.innerHTML = x._orig ?? x.innerHTML; });
     b._orig = b.innerHTML; quickArmed = b; b.classList.add('confirm');
     b.innerHTML = `${to >= curView.maxTo ? 'All-in?' : `${verb} ${fmt(to)}?`}<small>tap again</small>`;
-    clearTimeout(quickTimer); quickTimer = setTimeout(() => { if (quickArmed === b) { b.classList.remove('confirm'); b.innerHTML = b._orig; quickArmed = null; } }, 3500);
+    // the big Raise/Bet button now places this amount too
+    const rb = $('btn-raise'); rb._orig = rb._orig ?? rb.innerHTML;
+    rb.innerHTML = to >= curView.maxTo ? 'All-in' : `${v.currentBet === 0 ? 'Bet' : 'Raise to'}<small>${fmt(to)}</small>`;
+    rb.dataset.to = to; rb.classList.add('armed');
+    clearTimeout(quickTimer); quickTimer = setTimeout(disarmQuick, 6000);
   };
+}
+function disarmQuick() {
+  if (quickArmed) { quickArmed.classList.remove('confirm'); quickArmed.innerHTML = quickArmed._orig; quickArmed = null; }
+  const rb = $('btn-raise'); if (rb._orig) { rb.innerHTML = rb._orig; rb._orig = null; } delete rb.dataset.to; rb.classList.remove('armed');
 }
 function act(kind, to = 0) {
   if (!curView) return;
@@ -605,7 +614,7 @@ function bindControls() {
     act('fold');
   };
   $('btn-call').onclick = () => act(curView?.toCall ? 'call' : 'check');
-  $('btn-raise').onclick = () => openBetPanel();
+  $('btn-raise').onclick = () => { const to = +$('btn-raise').dataset.to; if (to && curView) act('raise', to); else openBetPanel(); };
   $('bet-cancel').onclick = () => { $('bet-panel').classList.add('hidden'); $('action-row').classList.remove('hidden'); if (curView) renderQuick(curView, !$('btn-raise').disabled); };
   $('presets').onclick = e => { const b = e.target.closest('.preset'); if (b && !b.disabled) act('raise', +b.dataset.to); };
   $('bet-slider').oninput = syncBet;

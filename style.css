@@ -302,3 +302,4 @@ body.large .hint, body.large .item .sub { font-size: 15px; } body.large .item .t
 .qb small { display: block; font-size: 11.5px; color: #d9c08a; font-weight: 600; font-variant-numeric: tabular-nums; }
 .qb.confirm { background: #3a2a12; border-color: #f1d48a; box-shadow: 0 0 0 1.5px #f1d48a; color: #fff; }
 body.large .qb { font-size: 15px; height: 44px; } body.large .qb small { font-size: 13px; }
+.act.raise.armed { box-shadow: 0 0 0 2px #f1d48a, 0 4px 12px #0008; }
