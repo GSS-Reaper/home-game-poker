@@ -29,6 +29,12 @@ export function thinkTime(ap, d, view, rng) {
     if (hab === 'snap_bet_bluff' && d.kind === 'raise' && d.cls === 'air') t = rng.uniform(.5, 1);
     if (hab === 'quick_call_draw' && d.kind === 'call' && d.cls === 'draw') t = rng.uniform(.5, 1.1);
   }
+  // generic amateur timing (Elwood): a pause before betting a big hand ("how much can I get?"),
+  // a quick bet when bluffing (get it over with). Only about half the time, weaker for regulars.
+  if (view.toCall === 0 && d.kind === 'raise' && view.street !== 'preflop' && rng.next() < .5 * (1.1 - ap.skill)) {
+    if (d.cls === 'nuts' || d.cls === 'strong') t = rng.next() < .2 ? rng.uniform(.6, 1.1) : Math.max(t, rng.uniform(3.2, 5.5));   // sometimes snap the nuts too
+    else if (d.cls === 'air') t = Math.min(t, rng.uniform(.6, 1.15));
+  }
   t *= 1 - .35 * clamp(mood.speed, -1, 1);
   t += ap.target != null ? ap.memory.latency(ap.nameOf(ap.target)) : 0;
   return Math.round(clamp(t, .4, 8) * 10) / 10;
