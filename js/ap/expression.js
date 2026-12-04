@@ -2,6 +2,8 @@
 // Report 3 #2/#3: rule-matched pre-written lines, priority tiers, cooldowns, shuffle-bags so
 // nothing repeats soon, one table-level "director" so the table never gets noisy.
 import { BANK } from './dialogue.js';
+import { mergeInto } from './dialogue_more.js';
+mergeInto(BANK);
 
 const clamp = (x, lo = 0, hi = 1) => Math.max(lo, Math.min(hi, x));
 

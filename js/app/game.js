@@ -40,7 +40,7 @@ export const money = c => {
 };
 export const chipsFmt = c => Math.round(c).toLocaleString('en-US');
 
-export const DEFAULT_SETTINGS = { sevenDeuce: true, risingBlinds: true, difficulty: .3, testing: true, speed: 1, humanName: 'You', autoDeal: false };
+export const DEFAULT_SETTINGS = { sevenDeuce: true, risingBlinds: true, difficulty: .3, testing: true, speed: 1, humanName: 'You', autoDeal: false, showDealer: false, sound: true };
 
 export class Game {
   constructor() {

@@ -248,3 +248,14 @@ input[type=text], textarea { width: 100%; background: var(--panel2); border: 1px
 @keyframes pulse { 50% { transform: scale(1.12); } }
 .you-label { position: absolute; left: 50%; top: -14px; transform: translateX(-50%); font-size: 11px; font-weight: 700; color: #fff; background: #000b; padding: 2px 9px; border-radius: 8px; text-transform: capitalize; z-index: 2; white-space: nowrap; }
 .you-label.winner { background: #1c1710ee; color: #f1d48a; box-shadow: 0 0 0 1px #c9a45c99; }
+
+/* lobby: players */
+#lobby { background: radial-gradient(ellipse 120% 50% at 50% 0%, #2a1f16, var(--bg) 70%) fixed; }
+.lobby-head h1 { font-family: 'Playfair', Georgia, serif; font-size: 32px; letter-spacing: 0; }
+.faces { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 14px 8px; }
+.face-card { background: none; border: 0; padding: 4px 0; text-align: center; }
+.face-img { width: 72px; height: 72px; margin: 0 auto 6px; border-radius: 50%; overflow: hidden; box-shadow: 0 0 0 2px #c9a45c, 0 0 0 3px #3a2a14, 0 6px 14px #000a; }
+.face-img img, .face-img svg { width: 100%; height: 100%; object-fit: cover; display: block; }
+.face-name { font-weight: 650; font-size: 14px; }
+.face-sub { font-size: 11.5px; color: var(--muted); margin-top: 1px; }
+.face-card.stranger .face-img { filter: grayscale(.7) brightness(.6); box-shadow: 0 0 0 1.5px #ffffff30, 0 6px 14px #000a; }

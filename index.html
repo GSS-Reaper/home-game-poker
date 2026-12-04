@@ -31,8 +31,9 @@
       <button class="btn primary" id="btn-infusion">Take it</button>
     </div>
     <div class="tabs" role="tablist">
-      <button class="tab active" data-tab="cash" role="tab">Cash game</button>
+      <button class="tab active" data-tab="cash" role="tab">Cash</button>
       <button class="tab" data-tab="ladder" role="tab">Tournaments</button>
+      <button class="tab" data-tab="players" role="tab">Players</button>
       <button class="tab" data-tab="settings" role="tab">Settings</button>
     </div>
     <div class="tab-body" id="tab-cash">
@@ -42,6 +43,10 @@
     <div class="tab-body hidden" id="tab-ladder">
       <p class="hint">Six players, out is out. Finish first or second to unlock the next level. Bigger buy-ins mean bigger prizes and tougher players.</p>
       <div id="ladder" class="list"></div>
+    </div>
+    <div class="tab-body hidden" id="tab-players">
+      <p class="hint">The regulars. They remember you between games, and how they feel about you changes how they play against you.</p>
+      <div id="players" class="faces"></div>
     </div>
     <div class="tab-body hidden" id="tab-settings">
       <div class="setting">
@@ -54,6 +59,7 @@
       <label class="toggle"><span>Rising blinds in tournaments<small>Blinds go up every 10 hands</small></span><input type="checkbox" id="set-blinds"></label>
       <label class="toggle"><span>Testing mode<small>Show each player's type, and a "What they think of me" button</small></span><input type="checkbox" id="set-testing"></label>
       <label class="toggle"><span>Sounds<small>Cards, chips and a soft chime when it's your turn</small></span><input type="checkbox" id="set-sound"></label>
+      <label class="toggle"><span>Show the dealer<small>A dealer standing behind the table</small></span><input type="checkbox" id="set-dealer"></label>
       <label class="toggle"><span>Deal automatically<small>Off: tap "Deal next hand" between hands</small></span><input type="checkbox" id="set-autodeal"></label>
       <div class="setting">
         <label for="set-speed">Opponents' thinking speed</label>

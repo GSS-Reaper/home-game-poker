@@ -9,7 +9,7 @@ import { sfx, unlockAudio, setSound } from './sound.js';
 const $ = id => document.getElementById(id);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const VERSION = 'v2.3.0';
+const VERSION = 'v2.4.0';
 const READ_LABEL = { bluffs_big: 'bluff with big bets', always_stabs: 'bet whenever checked to', folds_to_pressure: 'fold under pressure', calls_everything: 'call everything', raise_means_monster: 'only raise with monsters', big_means_strong: 'bet big when strong', snap_is_weak: 'act fast when weak', tight_player: 'only play premium hands' };
 
 const game = new Game();
@@ -56,28 +56,44 @@ function renderLobby() {
   // settings
   $('set-difficulty').value = S.difficulty; $('difficulty-label').textContent = difficultyName(S.difficulty);
   $('set-seven').checked = S.sevenDeuce; $('set-blinds').checked = S.risingBlinds; $('set-testing').checked = S.testing;
-  $('set-autodeal').checked = S.autoDeal; $('set-sound').checked = S.sound !== false; $('set-speed').value = S.speed; $('set-name').value = S.humanName;
+  $('set-autodeal').checked = S.autoDeal; $('set-dealer').checked = !!S.showDealer; $('set-sound').checked = S.sound !== false; $('set-speed').value = S.speed; $('set-name').value = S.humanName;
   const c = game.s.career;
   $('career').innerHTML = `Hands played: ${c.hands.toLocaleString()}<br>Net result: ${money(c.net)}<br>Tournaments: ${c.tourneys} (cashed ${c.cashes}, won ${c.wins})<br>Cookie-jar top-ups: ${game.s.infusions}<br>Players you know: ${game.s.roster.filter(r => r.relations?.[S.humanName]).length}`;
   log.count().then(n => { $('log-count').textContent = `${n} entries`; });
   $('version').textContent = VERSION;
   applyVenue(document.documentElement, venue);
 }
+function renderPlayers() {
+  const S = game.settings;
+  const recs = game.s.roster.slice().sort((a, b) => (b.relations?.[S.humanName]?.sessions ?? -1) - (a.relations?.[S.humanName]?.sessions ?? -1) || a.char.name.localeCompare(b.char.name));
+  $('players').innerHTML = recs.map(r => {
+    const rel = r.relations?.[S.humanName];
+    const met = rel ? `${rel.sessions + 1} game${rel.sessions ? 's' : ''}` : 'not met yet';
+    const op = rel ? (rel.mods || []).reduce((a, m) => a + (m.value || 0), 0) : 0;
+    const mood = !rel ? '' : op > 15 ? 'likes you' : op < -15 ? 'has it in for you' : '';
+    return `<button class="face-card ${rel ? '' : 'stranger'}" data-name="${esc(r.char.name)}">
+      <div class="face-img">${ART.portraits[r.char.name] ? `<img src="${esc(ART.portraits[r.char.name])}" alt="">` : portrait(r.char.look, 64)}</div>
+      <div class="face-name">${esc(r.char.name)}</div><div class="face-sub">${esc(met)}${mood ? ' · ' + mood : ''}</div></button>`;
+  }).join('');
+}
 const ordinal = n => n + (['th', 'st', 'nd', 'rd'][(n % 100 - 20) % 10] || ['th', 'st', 'nd', 'rd'][n % 100] || 'th');
 
 function bindLobby() {
   document.querySelectorAll('.tab').forEach(t => t.onclick = () => {
     document.querySelectorAll('.tab').forEach(x => x.classList.toggle('active', x === t));
-    ['cash', 'ladder', 'settings'].forEach(k => $('tab-' + k).classList.toggle('hidden', k !== t.dataset.tab));
+    ['cash', 'ladder', 'players', 'settings'].forEach(k => $('tab-' + k).classList.toggle('hidden', k !== t.dataset.tab));
+    if (t.dataset.tab === 'players') artReady.then(renderPlayers);
   });
   $('stakes').onclick = e => { const b = e.target.closest('[data-stake]'); if (b && !b.disabled) startSitting('cash', { stake: CASH_STAKES.find(s => s.id === b.dataset.stake) }); };
   $('ladder').onclick = e => { const b = e.target.closest('[data-level]'); if (b && !b.disabled) confirmTourney(+b.dataset.level); };
+  $('players').onclick = e => { const b = e.target.closest('[data-name]'); if (b) openLobbyPlayer(b.dataset.name); };
   $('btn-infusion').onclick = () => { game.takeInfusion(); renderLobby(); toast(`${money(INFUSION)} from the cookie jar. Good luck!`); };
   const S = game.settings;
   $('set-difficulty').oninput = e => { S.difficulty = +e.target.value; $('difficulty-label').textContent = difficultyName(S.difficulty); game.save(); };
   $('set-seven').onchange = e => { S.sevenDeuce = e.target.checked; game.save(); };
   $('set-blinds').onchange = e => { S.risingBlinds = e.target.checked; game.save(); };
   $('set-testing').onchange = e => { S.testing = e.target.checked; game.save(); };
+  $('set-dealer').onchange = e => { S.showDealer = e.target.checked; game.save(); };
   $('set-autodeal').onchange = e => { S.autoDeal = e.target.checked; game.save(); };
   $('set-sound').onchange = e => { S.sound = e.target.checked; setSound(S.sound); game.save(); if (S.sound) { unlockAudio(); sfx.chips(3); } };
   $('set-speed').oninput = e => { S.speed = +e.target.value; game.save(); };
@@ -112,6 +128,7 @@ function startSitting(mode, cfg) {
   applyVenue(document.documentElement, venue);
   $('venue-name').textContent = venue.name;
   const dl = ART.dealers?.length ? ART.dealers[VENUES.indexOf(venue) % ART.dealers.length] : ART.dealer;
+  $('dealer').classList.toggle('hidden', !game.settings.showDealer);
   $('dealer').innerHTML = dl ? `<img src="${esc(dl)}" alt="Dealer" style="width:100%;height:100%;object-fit:cover">` : dealerPortrait(118, venue);
   setRoomPhoto(venue);
   buildSeats();
@@ -617,8 +634,17 @@ function openFlag(kind) {
   $('flag-text').value = '';
   openSheet('sheet-flag');
 }
+function openLobbyPlayer(nm) {
+  const rec = game.s.roster.find(r => r.char.name === nm); if (!rec) return;
+  const ap = game.apFromRecord(rec, null);
+  showProfile(ap, null);
+}
 function openPlayer(seat) {
-  const ap = sit.aps[seat - 1], S = game.settings; if (!ap) return;
+  const ap = sit.aps[seat - 1]; if (!ap) return;
+  showProfile(ap, sit.table.stacks[seat]);
+}
+function showProfile(ap, stack) {
+  const S = game.settings;
   const p = ap.profile();
   const rel = ap.relations[S.humanName];
   const el = $('sheet-player');
@@ -626,7 +652,7 @@ function openPlayer(seat) {
     <div class="profile-head"><div class="face">${ART.portraits[ap.name] ? `<img src="${esc(ART.portraits[ap.name])}" style="width:100%;height:100%;object-fit:cover">` : portrait(ap.char.look, 76)}</div>
       <div><h3>${esc(ap.name)}</h3><div class="muted">${esc(p.bio)}</div>${S.testing ? `<div style="margin-top:6px"><span class="pill">${esc(p.type)}</span><span class="pill">skill ${p.skill}</span></div>` : ''}</div></div>
     ${S.testing ? `<p class="hint small" style="margin-top:12px">${esc(p.blurb)}</p>` : ''}
-    <dl class="kv"><dt>Stack</dt><dd>${fmt(sit.table.stacks[seat])}</dd><dt>Mood</dt><dd>${esc(p.mood)}</dd>
+    <dl class="kv">${stack != null ? `<dt>Stack</dt><dd>${fmt(stack)}</dd>` : ''}<dt>Mood</dt><dd>${esc(p.mood)}</dd>
       <dt>Games with you</dt><dd>${rel ? rel.sessions + (rel.sessions === 1 ? ' before this one' : ' before this one') : 'First time'}</dd></dl>
     ${S.testing ? `<button class="btn" id="btn-think" style="width:100%">What does ${esc(ap.name)} think of me?</button><div id="opinion"></div>` : ''}`;
   openSheet('sheet-player');
