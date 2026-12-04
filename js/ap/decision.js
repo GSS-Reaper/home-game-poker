@@ -81,6 +81,11 @@ function preflop(ap, view, rng) {
   const big = pct >= .97; // QQ+, AK-ish
   let need = 1 - .9 * L - .16 * posAware * (pos - .5) * 2;
   const reasons = ap.traceReasons;
+  // short-handed: everyone opens up (skilled players most); bubble: medium stacks tighten up
+  const nLive = view.stacks.filter(x => x > 0).length;
+  if (nLive <= 4) need -= (.05 + .12 * ap.skill) * (5 - nLive) / 2;
+  const tp = tourneyPressure(ap, view);
+  if (tp) { need += .12 * tp; if (tp > .3) reasons.push('scared of busting before the money'); }
 
   let kind = 'fold', to = 0;
   if (!raises.length) {
@@ -142,7 +147,7 @@ function preflop(ap, view, rng) {
     // calling off a big chunk of the stack needs conviction (fear of busting, Report 1)
     const stack = view.stacks[ap.seat];
     if ((kind === 'call' || kind === 'raise') && view.toCall > .35 * stack && stack / bb > 15) {
-      const commit = s > .9 - .25 * eff(ap, 'stick') - .3 * ap.affect.tilt || price < .25;
+      const commit = s > .9 - .25 * eff(ap, 'stick') - .3 * ap.affect.tilt + .08 * tourneyPressure(ap, view) || price < .25;
       if (!commit) kind = 'fold';
     }
   }
@@ -256,7 +261,7 @@ function postflop(ap, view, rng) {
   // loss aversion: experienced players feel it less when deciding (they think in long-run terms)
   const lam = clamp(1 + (ap.char.traits.lossAversion * (1 + ap.affect.mods().lossAversion) - 1) * (1 - .7 * skill), 1, 3.5);
   const stack = view.stacks[ap.seat];
-  const bustFear = stack / view.bb < 15 ? 0 : (.2 + .3 * (1 - Agg)) * (1 - tilt);
+  const bustFear = (stack / view.bb < 15 ? 0 : (.2 + .3 * (1 - Agg)) * (1 - tilt)) + .6 * tourneyPressure(ap, view);
   const opts = [];
   const add = (kind, to, ev, piKey, extra = 0, label = '') => opts.push({ kind, to, ev, pi: Math.max(.01, pi[piKey] ?? .01), extra, label });
   // how much of its equity a hand actually wins if it checks: weak hands get bet off them (skilled players know this)
@@ -358,4 +363,18 @@ function betSizes(ap, view, cls, rng, c) {
   if (allinRatio <= 1.2 || c.tilt > .6 || (sigs.includes('S4') && cls === 'nuts' && allinRatio <= 6)) out.push({ to: view.maxTo, x: allinRatio, label: 'all-in' });
   const seen = new Set();
   return out.filter(o => o.to > view.currentBet && !seen.has(o.to) && seen.add(o.to));
+}
+
+/** 0..1: how much tournament payouts should scare this player off busting right now (bubble = one spot from the money).
+ *  Big stacks feel it less (they bully instead); the shortest stack can't afford to wait. */
+export function tourneyPressure(ap, view) {
+  const T = ap.tourney; if (!T) return 0;
+  const alive = view.stacks.filter(x => x > 0).length;
+  const away = alive - T.paid;
+  if (away <= 0 || away > 2) return 0;
+  const me = view.stacks[ap.seat], avg = view.stacks.reduce((a, b) => a + b, 0) / alive;
+  const rel = me / avg;
+  if (rel < .45) return 0;                    // desperate: must gamble
+  const base = away === 1 ? 1 : .45;
+  return base * clamp(1.3 - .45 * rel, .2, 1) * (.6 + .4 * ap.char.traits.lossSensitivity);
 }

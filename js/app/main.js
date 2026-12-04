@@ -9,7 +9,7 @@ import { sfx, unlockAudio, setSound } from './sound.js';
 const $ = id => document.getElementById(id);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const VERSION = 'v2.4.0';
+const VERSION = 'v2.5.0';
 const READ_LABEL = { bluffs_big: 'bluff with big bets', always_stabs: 'bet whenever checked to', folds_to_pressure: 'fold under pressure', calls_everything: 'call everything', raise_means_monster: 'only raise with monsters', big_means_strong: 'bet big when strong', snap_is_weak: 'act fast when weak', tight_player: 'only play premium hands' };
 
 const game = new Game();
@@ -114,7 +114,8 @@ function confirmTourney(level) {
 // ======================================================================= table setup
 const SEAT_POS = [[50, 90], [10, 68], [10, 36], [27, 14], [73, 14], [90, 52]];   // % of the felt area
 const CENTER = [50, 47];
-const FRONT_POS = [[50, 70], [27, 65], [24, 28], [44, 27], [68, 29], [73, 65]];   // where shown cards sit, clear of the board
+const FRONT_POS = [[50, 70], [27, 65], [30, 38], [46, 29], [69, 30], [67, 66]];
+const BET_POS = [[50, 79], [25, 66], [24, 37], [31, 27], [69, 27], [76, 66]];   // where each player's bet sits, clear of the board   // where shown cards sit, clear of the board
 const lerp = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
 
 function startSitting(mode, cfg) {
@@ -241,7 +242,7 @@ function chipStack(amount) {
   let h = ''; for (let i = 0; i < units; i++) h += `<div class="chip" style="top:${-i * 3}px;--c:${i % 3 === 2 ? CHIP_COLORS[(CHIP_COLORS.indexOf(col) + 2) % CHIP_COLORS.length] : col}"></div>`;
   return `<div class="chips">${h}</div>`;
 }
-function betPos(s) { return lerp(SEAT_POS[s], CENTER, s === 0 ? .4 : s === 3 || s === 4 ? .42 : .5); }
+function betPos(s) { return BET_POS[s]; }
 function setBet(s, amount, animateFrom = true) {
   const fx = $('fx');
   let el = $('bet-' + s);
@@ -598,12 +599,15 @@ async function tourneyOver() {
 function finishTourney() {
   const winnerSeat = sit.table.stacks.findIndex(s => s > 0);
   const winnerName = winnerSeat >= 0 ? sit.table.players[winnerSeat].name : '?';
+  const order = [...sit.finishOrder]; const w = sit.table.stacks.findIndex(x => x > 0); if (w >= 0 && !order.includes(w)) order.push(w);
+  const standings = order.slice().reverse().map((seat, i) => ({ place: i + 1, name: sit.table.players[seat].name, seat, prize: i < 2 ? sit.level.prizes[i] : 0, look: seat ? sit.aps[seat - 1].char.look : null }));
   const r = sit.finish();
   const lvl = sit.level.level;
   backToLobby();
   const unlockedNew = r.place <= 2 && r.unlocked > lvl;
   modal(`<div class="eyebrow">${esc(VENUES[lvl - 1].name)}</div><h2>${r.place === 1 ? 'You won the tournament!' : `You finished ${ordinal(r.place)}`}</h2>
     <p>${r.prize ? `Prize: ${money(r.prize)}.` : `${esc(winnerName)} won it.`} Bankroll: ${money(game.bankroll)}.${unlockedNew ? `<br><b>Level ${r.unlocked} unlocked.</b>` : ''}</p>
+    <div class="standings">${standings.map(x => `<div class="st-row ${x.seat === 0 ? 'me' : ''}"><span class="st-place">${ordinal(x.place)}</span><span class="st-face">${x.seat ? faceHTML(x.name, x.look, 30) : youFace()}</span><span class="st-name">${esc(x.seat === 0 ? 'You' : x.name)}</span><span class="st-prize">${x.prize ? money(x.prize) : ''}</span></div>`).join('')}</div>
     <button class="btn primary" data-act="ok">OK</button>`, {});
 }
 function backToLobby() {
