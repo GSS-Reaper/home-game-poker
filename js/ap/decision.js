@@ -211,7 +211,9 @@ function postflop(ap, view, rng) {
 
   // ---- anchor policy π_arch: what a person like this does here
   const pi = {};
-  const scaryRiver = river && (tex.flushPossible || tex.straightPossible) && ['strong', 'medium'].includes(cls);
+  // river fear only when the river card itself completed a flush or straight
+  const texTurn = river ? boardTexture(view.board.slice(0, 4)) : null;
+  const scaryRiver = river && ((tex.flushPossible && !texTurn.flushPossible) || (tex.straightPossible && !texTurn.straightPossible)) && ['strong', 'medium'].includes(cls);
   if (!facing) {
     let pBet;
     switch (cls) {
@@ -227,6 +229,9 @@ function postflop(ap, view, rng) {
     }
     if (scaryRiver) pBet *= sigs.includes('S16') ? .25 : .55;                                     // river fear (S16)
     if (sigs.includes('S8') && (cls === 'strong' || cls === 'nuts') && !multi && rng.next() < .5 && opps.some(s => view.canAct.includes(s))) { pBet *= .3; ap.handPlan = 'check_raise'; }
+    // exploit a known folder: bet more when the opponents left have shown they give up
+    const folders = opps.filter(o => ap.model(o).has('folds_to_pressure')).length;
+    if (folders && folders === opps.length && cls !== 'nuts' && cls !== 'strong') { pBet += .3 * (.4 + skill * .6); reasons.push(opps.length === 1 && opps[0] === ap.humanSeat ? 'thinks you fold too much' : 'thinks they fold too much'); }
     if (friendSoft && (cls === 'air' || cls === 'medium')) pBet *= .4;                           // soft play (R140)
     pBet = clamp(pBet + (ap.offsets.betMore || 0), .02, .97);
     pi.check = 1 - pBet; pi.bet = pBet;
@@ -240,7 +245,7 @@ function postflop(ap, view, rng) {
       case 'strong': pf = curve * .25; pr = .15 + .35 * Agg; if (ap.char.raiseGate && made < 2) pr *= .2; break;
       case 'medium': pf = curve * (sigs.includes('S15') ? .55 : 1); pr = .03 * Agg; break;
       case 'draw': pf = curve * (.5 + .6 * (ap.char.traits.probSensitivity - .6)); pr = Agg > .55 ? .25 * Agg : .03; break;
-      default: pf = clamp(curve * 1.5, .55, .97); pr = Bl > .4 ? .08 * Bl : .01;
+      default: pf = clamp(curve * 1.5 + .18, .68, .97); pr = Bl > .4 ? .08 * Bl : .01;
     }
     if (ap.handPlan === 'check_raise' && (cls === 'strong' || cls === 'nuts')) pr = .85;
     if (ap.char.raiseGate && made < 2 && cls !== 'nuts') pr *= .2;                               // raise gate (R123)
@@ -248,12 +253,15 @@ function postflop(ap, view, rng) {
   }
 
   // ---- rough EV of each option (pot units), with loss aversion and fear of busting
-  const lam = clamp(ap.char.traits.lossAversion * (1 + ap.affect.mods().lossAversion), 1, 3.5);
+  // loss aversion: experienced players feel it less when deciding (they think in long-run terms)
+  const lam = clamp(1 + (ap.char.traits.lossAversion * (1 + ap.affect.mods().lossAversion) - 1) * (1 - .7 * skill), 1, 3.5);
   const stack = view.stacks[ap.seat];
   const bustFear = stack / view.bb < 15 ? 0 : (.2 + .3 * (1 - Agg)) * (1 - tilt);
   const opts = [];
   const add = (kind, to, ev, piKey, extra = 0, label = '') => opts.push({ kind, to, ev, pi: Math.max(.01, pi[piKey] ?? .01), extra, label });
-  const realize = (view.positionRank > .5 ? .9 : .78) - (multi ? .08 : 0);
+  // how much of its equity a hand actually wins if it checks: weak hands get bet off them (skilled players know this)
+  const realizeCls = { air: .55, draw: .8, medium: .88, strong: .95, nuts: 1 }[cls] ?? .9;
+  const realize = ((view.positionRank > .5 ? .9 : .78) - (multi ? .08 : 0)) * (1 - skill * (1 - realizeCls));
   if (!facing) add('check', 0, E * realize, 'check');
   else {
     const myIn = view.contrib[ap.seat];
