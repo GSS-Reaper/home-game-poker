@@ -41,14 +41,15 @@
   "basement": "images/rooms/basement.jpg",
   "garage": "images/rooms/garage.jpg",
   "legion": "images/rooms/legion.jpg",
-  "backroom": "images/rooms/backroom.jpg",
   "cardclub": "images/rooms/cardclub.jpg",
   "riverboat": "images/rooms/riverboat.jpg",
   "casino": "images/rooms/casino.jpg",
   "highroller": "images/rooms/highroller.jpg",
   "world": "images/rooms/world.jpg",
   "mountain": "images/rooms/mountain.jpg",
-  "spaceship": "images/rooms/spaceship.jpg"
+  "spaceship": "images/rooms/spaceship.jpg",
+  "penthouse": "images/rooms/penthouse.jpg",
+  "yacht": "images/rooms/yacht.jpg"
  },
  "dealers": [
   "images/portraits/dealer-m-full.jpg",

@@ -21,7 +21,7 @@ export const CASH_STAKES = [
   { id: 'c10', label: '$100/$200', sb: 10000, bb: 20000, buyIn: 2000000 },
 ];
 // tournament ladder: buy-in in cents; difficulty = average skill of the table
-const LADDER_BUYINS = [20, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 25000, 50000, 100000];
+const LADDER_BUYINS = [20, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 25000, 50000, 100000, 250000];
 export const LADDER = LADDER_BUYINS.map((d, i) => ({
   level: i + 1, buyIn: d * 100, prizes: [.65, .35].map(p => Math.round(d * 100 * 6 * p)),
   skill: +(.22 + i * (.64 / (LADDER_BUYINS.length - 1))).toFixed(2), venue: VENUES[i].id,
