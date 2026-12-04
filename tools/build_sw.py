@@ -2,9 +2,9 @@
 import hashlib, os, json
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 files = ['./', 'index.html', 'style.css', 'manifest.webmanifest']
-for d in ['js/engine', 'js/ap', 'js/app', 'icons']:
+for d in ['js/engine', 'js/ap', 'js/app', 'icons', 'fonts', 'images', 'images/portraits', 'images/rooms']:
     for f in sorted(os.listdir(os.path.join(root, d))):
-        files.append(f'{d}/{f}')
+        if os.path.isfile(os.path.join(root, d, f)) and not f.endswith('.txt'): files.append(f'{d}/{f}')
 h = hashlib.sha1()
 for f in files[1:]:
     with open(os.path.join(root, f), 'rb') as fh: h.update(fh.read())
