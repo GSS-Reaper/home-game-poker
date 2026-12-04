@@ -1,5 +1,5 @@
 // The app: lobby, table, animations, your controls, logs and flags.
-import { Game, Sitting, CASH_STAKES, LADDER, money, chipsFmt, INFUSION, BLIND_LEVELS, HANDS_PER_LEVEL } from './game.js';
+import { Game, Sitting, CASH_STAKES, LADDER, money, chipsFmt, BLIND_LEVELS, HANDS_PER_LEVEL, BACKER, BANKROLL_MULT } from './game.js';
 import { Log } from './log.js';
 import { portrait, dealerPortrait } from './portrait.js';
 import { venueById, applyVenue, VENUES } from './venues.js';
@@ -9,7 +9,7 @@ import { sfx, unlockAudio, setSound } from './sound.js';
 const $ = id => document.getElementById(id);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const VERSION = 'v2.8.3';
+const VERSION = 'v2.9.0';
 const READ_LABEL = { bluffs_big: 'bluff with big bets', always_stabs: 'bet whenever checked to', folds_to_pressure: 'fold under pressure', calls_everything: 'call everything', raise_means_monster: 'only raise with monsters', big_means_strong: 'bet big when strong', snap_is_weak: 'act fast when weak', tight_player: 'only play premium hands' };
 
 const game = new Game();
@@ -32,34 +32,34 @@ function renderLobby() {
   $('room-name').textContent = venue.name;
   artReady.then(() => { const src = ART.rooms[venue.id]; $('lobby-bg').style.backgroundImage = src ? `url("${src}")` : 'none'; });
   $('bankroll').textContent = money(game.bankroll);
-  $('infusion').classList.toggle('hidden', !game.needsInfusion());
-  $('infusion-amt').textContent = money(INFUSION);
+  renderBacker();
   // stakes
   $('stakes').innerHTML = CASH_STAKES.map(st => {
-    const ok = game.canAfford(st.buyIn);
+    const ok = game.canEnter(st.buyIn);
     return `<button class="item ${ok ? '' : 'locked'}" data-stake="${st.id}" ${ok ? '' : 'disabled'}>
-      <div class="grow"><div class="title">${st.label}</div><div class="sub">Buy-in ${money(st.buyIn)} · 6 players</div></div>
-      <div class="right">${ok ? '<span class="badge">Sit down ›</span>' : '<span class="badge">Need ' + money(st.buyIn) + '</span>'}</div></button>`;
+      <div class="grow"><div class="title">${st.label}</div><div class="sub">Buy-in ${money(st.buyIn)} · 6 players${ok ? '' : ` · needs a ${money(game.needFor(st.buyIn))} bankroll`}</div></div>
+      <div class="right">${ok ? '<span class="badge">Sit down ›</span>' : '<span class="badge">🔒</span>'}</div></button>`;
   }).join('');
   // ladder
   const un = game.s.ladder.unlocked;
   $('ladder').innerHTML = LADDER.map(L => {
-    const open = L.level <= un, ok = open && game.canAfford(L.buyIn);
+    const open = L.level <= un, ok = open && game.canEnter(L.buyIn);
     const best = game.s.ladder.history.filter(h => h.level === L.level).reduce((a, h) => Math.min(a, h.place), 9);
     const dots = Array.from({ length: 5 }, (_, i) => `<i class="${L.skill >= .22 + i * .15 ? 'on' : ''}"></i>`).join('');
     return `<button class="item ${open ? '' : 'locked'} ${L.level === un ? 'current' : ''}" data-level="${L.level}" ${ok ? '' : 'disabled'}>
       <div class="rung" style="background:${ART.rooms[VENUES[L.level - 1].id] ? `linear-gradient(#0005,#0005), url('${ART.rooms[VENUES[L.level - 1].id]}') center 40%/cover` : `radial-gradient(circle at 50% 40%, ${VENUES[L.level - 1].felt}, #0008 140%)`};box-shadow:0 0 0 3px ${VENUES[L.level - 1].rail}, 0 0 0 4px #0006">${L.level}</div>
       <div class="grow"><div class="title">${esc(VENUES[L.level - 1].name)}</div>
         <div class="sub">Buy-in ${money(L.buyIn)} · 1st ${money(L.prizes[0])} · 2nd ${money(L.prizes[1])}</div>
-        <div class="sub"><span class="dots">${dots}</span> ${skillName(L.skill)}${best < 9 ? ` · best finish: ${ordinal(best)}` : ''}</div></div>
-      <div class="right">${!open ? '<span class="badge">🔒</span>' : ok ? '<span class="badge">Play ›</span>' : '<span class="badge">Need ' + money(L.buyIn) + '</span>'}</div></button>`;
+        <div class="sub"><span class="dots">${dots}</span> ${skillName(L.skill)}${best < 9 ? ` · best finish: ${ordinal(best)}` : ''}</div>
+        ${open && !ok ? `<div class="sub warn">Needs a ${money(game.needFor(L.buyIn))} bankroll to enter</div>` : ''}</div>
+      <div class="right">${!open || !ok ? '<span class="badge">🔒</span>' : '<span class="badge">Play ›</span>'}</div></button>`;
   }).join('');
   // settings
   $('set-difficulty').value = S.difficulty; $('difficulty-label').textContent = difficultyName(S.difficulty);
   $('set-seven').checked = S.sevenDeuce; $('set-blinds').checked = S.risingBlinds; $('set-testing').checked = S.testing;
   $('set-autodeal').checked = S.autoDeal; $('set-large').checked = !!S.largeText; document.body.classList.toggle('large', !!S.largeText); $('set-dealer').checked = !!S.showDealer; $('set-sound').checked = S.sound !== false; $('set-speed').value = S.speed; $('set-name').value = S.humanName;
   const c = game.s.career;
-  $('career').innerHTML = `Hands played: ${c.hands.toLocaleString()}<br>Net result: ${money(c.net)}<br>Tournaments: ${c.tourneys} (cashed ${c.cashes}, won ${c.wins})<br>Cookie-jar top-ups: ${game.s.infusions}<br>Players you know: ${game.s.roster.filter(r => r.relations?.[S.humanName]).length}`;
+  $('career').innerHTML = `Hands played: ${c.hands.toLocaleString()}<br>Net result: ${money(c.net)}<br>Tournaments: ${c.tourneys} (cashed ${c.cashes}, won ${c.wins})<br>Stakes from ${BACKER.name}: ${game.backer.stakes}${game.backer.owed ? ` (still owe ${money(game.backer.owed)})` : ''}<br>Players you know: ${game.s.roster.filter(r => r.relations?.[S.humanName]).length}`;
   log.count().then(n => { $('log-count').textContent = `${n} entries`; });
   $('version').textContent = VERSION;
   applyVenue(document.documentElement, venue);
@@ -77,6 +77,22 @@ function renderPlayers() {
       <div class="face-name">${esc(r.char.name)}</div><div class="face-sub">${esc(met)}${mood ? ' · ' + mood : ''}</div></button>`;
   }).join('');
 }
+let backerDismissed = false;
+function renderBacker() {
+  const o = game.backerOffer(), b = game.backer;
+  $('debt').classList.toggle('hidden', !b.owed);
+  if (b.owed) $('debt').innerHTML = `You owe ${BACKER.name} <b>${money(b.owed)}</b>. Half of your winnings go to him until it's paid.`;
+  const show = !!o && !backerDismissed;
+  $('backer').classList.toggle('hidden', !show);
+  if (!show) return;
+  const rec = game.s.roster.find(r => r.char.name === BACKER.name);
+  $('backer-face').innerHTML = ART.portraits[BACKER.name] ? `<img src="${esc(ART.portraits[BACKER.name])}" alt="">` : portrait(rec?.char.look ?? { sex: 'm', age: 70, hat: 'fedora', hair: 'bald' }, 56);
+  const lines = o.stakes === 0 ? [`Running low, kid? I'll put you back in the game.`, `I've seen you play. I'll stake you.`]
+    : o.stakes === 1 ? [`Again? Alright. One more time.`, `You burned through my money already? Fine.`]
+    : [`This is getting to be a habit.`, `Last time I'm saying yes. Probably.`, `You know you still owe me, right?`];
+  $('backer-say').textContent = `“${lines[o.stakes % lines.length]}”`;
+  $('backer-terms').innerHTML = `${BACKER.name} gives you <b>${money(o.amount)}</b>: enough to play level ${o.level} again. You pay back <b>${money(o.owe)}</b> out of half your future winnings.`;
+}
 const ordinal = n => n + (['th', 'st', 'nd', 'rd'][(n % 100 - 20) % 10] || ['th', 'st', 'nd', 'rd'][n % 100] || 'th');
 
 function bindLobby() {
@@ -88,7 +104,8 @@ function bindLobby() {
   $('stakes').onclick = e => { const b = e.target.closest('[data-stake]'); if (b && !b.disabled) startSitting('cash', { stake: CASH_STAKES.find(s => s.id === b.dataset.stake) }); };
   $('ladder').onclick = e => { const b = e.target.closest('[data-level]'); if (b && !b.disabled) confirmTourney(+b.dataset.level); };
   $('players').onclick = e => { const b = e.target.closest('[data-name]'); if (b) openLobbyPlayer(b.dataset.name); };
-  $('btn-infusion').onclick = () => { game.takeInfusion(); renderLobby(); toast(`${money(INFUSION)} from the cookie jar. Good luck!`); };
+  $('btn-backer').onclick = () => { const o = game.takeStake(); if (o) { renderLobby(); toast(`${BACKER.name} stakes you ${money(o.amount)}. Don't make him regret it.`); } };
+  $('btn-backer-no').onclick = () => { backerDismissed = true; renderBacker(); };
   const S = game.settings;
   $('set-difficulty').oninput = e => { S.difficulty = +e.target.value; $('difficulty-label').textContent = difficultyName(S.difficulty); game.save(); };
   $('set-seven').onchange = e => { S.sevenDeuce = e.target.checked; game.save(); };
@@ -117,7 +134,7 @@ function confirmTourney(level) {
 const SEAT_POS = [[50, 90], [10, 68], [10, 36], [27, 14], [73, 14], [90, 52]];   // % of the felt area
 const CENTER = [50, 47];
 const FRONT_POS = [[50, 70], [27, 65], [30, 38], [46, 29], [69, 30], [67, 66]];
-const BET_POS = [[50, 79], [25, 66], [24, 37], [31, 27], [69, 27], [76, 66]];   // where each player's bet sits, clear of the board   // where shown cards sit, clear of the board
+const BET_POS = [[50, 79], [25, 66], [24, 37], [31, 27], [69, 27], [77, 68]];   // where each player's bet sits, clear of the board   // where shown cards sit, clear of the board
 const lerp = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
 
 function resumeSitting(snap) {
@@ -464,7 +481,7 @@ async function handFinished(hid) {
 
 // ======================================================================= your controls
 let curView = null, decideStart = 0;
-function hideControls() { $('action-row').classList.add('hidden'); $('bet-panel').classList.add('hidden'); $('showmuck').classList.add('hidden'); }
+function hideControls() { $('quick').classList.add('hidden'); $('action-row').classList.add('hidden'); $('bet-panel').classList.add('hidden'); $('showmuck').classList.add('hidden'); }
 function showBetween(on) {
   $('between').classList.toggle('hidden', !on);
   if (on) { hideControls(); $('btn-deal').textContent = ui.leaveAfter ? 'Leave table' : 'Deal next hand'; }
@@ -483,6 +500,44 @@ function showControls(view) {
   $('btn-raise').innerHTML = view.currentBet === 0 || (view.street === 'preflop' && view.currentBet === view.bb && view.toCall === 0) ? 'Bet' : 'Raise';
   if (view.street === 'preflop' && view.currentBet <= view.bb) $('btn-raise').innerHTML = 'Raise';
   $('btn-fold').disabled = false;
+  $('btn-raise').innerHTML += '…';
+  renderQuick(view, canRaise);
+}
+// Option C: three situation-aware amounts. First tap arms ("Bet $X?"), second tap bets.
+let quickArmed = null, quickTimer = null;
+function quickOptions(v) {
+  const potAfterCall = v.pot + v.toCall;
+  const toFor = f => Math.round(v.myStreetBet + v.toCall + f * potAfterCall);
+  const unraisedPre = v.street === 'preflop' && v.currentBet <= v.bb;
+  const list = unraisedPre ? [['3 BB', 3 * v.bb], ['4 BB', 4 * v.bb], ['5 BB', 5 * v.bb]]
+    : v.currentBet === 0 ? [['½ pot', toFor(.5)], ['⅔ pot', toFor(2 / 3)], ['Pot', toFor(1)]]
+    : [['Min-raise', v.minRaiseTo], ['Pot', toFor(1)], ['All-in', v.maxTo]];
+  const out = [];
+  for (const [label, raw] of list) {
+    const to = Math.max(Math.min(v.minRaiseTo, v.maxTo), Math.min(v.maxTo, nice(raw)));
+    const lab = to >= v.maxTo ? 'All-in' : label;
+    if (!out.some(o => o.to === to)) out.push({ label: lab, to });
+  }
+  return out;
+}
+function renderQuick(v, canRaise) {
+  clearTimeout(quickTimer); quickArmed = null;
+  const q = $('quick');
+  if (!canRaise) { q.classList.add('hidden'); return; }
+  const opts = quickOptions(v);
+  const verb = v.currentBet === 0 ? 'Bet' : 'Raise to';
+  q.innerHTML = opts.map((o, i) => `<button class="qb" data-i="${i}" data-to="${o.to}">${o.label}<small>${o.label === 'All-in' ? fmt(o.to - v.myStreetBet) : (v.currentBet === 0 ? '' : 'to ') + fmt(o.to)}</small></button>`).join('');
+  q.style.gridTemplateColumns = `repeat(${opts.length}, 1fr)`;
+  q.classList.remove('hidden');
+  q.onclick = e => {
+    const b = e.target.closest('.qb'); if (!b || !curView) return;
+    const to = +b.dataset.to;
+    if (quickArmed === b) { act('raise', to); return; }
+    q.querySelectorAll('.qb').forEach(x => { x.classList.remove('confirm'); x.innerHTML = x._orig ?? x.innerHTML; });
+    b._orig = b.innerHTML; quickArmed = b; b.classList.add('confirm');
+    b.innerHTML = `${to >= curView.maxTo ? 'All-in?' : `${verb} ${fmt(to)}?`}<small>tap again</small>`;
+    clearTimeout(quickTimer); quickTimer = setTimeout(() => { if (quickArmed === b) { b.classList.remove('confirm'); b.innerHTML = b._orig; quickArmed = null; } }, 3500);
+  };
 }
 function act(kind, to = 0) {
   if (!curView) return;
@@ -497,7 +552,7 @@ function act(kind, to = 0) {
 let sliderValues = [];
 function openBetPanel() {
   const v = curView; if (!v) return;
-  $('action-row').classList.add('hidden'); $('bet-panel').classList.remove('hidden');
+  $('action-row').classList.add('hidden'); $('quick').classList.add('hidden'); $('bet-panel').classList.remove('hidden');
   const minTo = Math.min(v.minRaiseTo, v.maxTo), maxTo = v.maxTo;
   const potAfterCall = v.pot + v.toCall;
   const toFor = f => Math.round(v.myStreetBet + v.toCall + f * potAfterCall);
@@ -551,7 +606,7 @@ function bindControls() {
   };
   $('btn-call').onclick = () => act(curView?.toCall ? 'call' : 'check');
   $('btn-raise').onclick = () => openBetPanel();
-  $('bet-cancel').onclick = () => { $('bet-panel').classList.add('hidden'); $('action-row').classList.remove('hidden'); };
+  $('bet-cancel').onclick = () => { $('bet-panel').classList.add('hidden'); $('action-row').classList.remove('hidden'); if (curView) renderQuick(curView, !$('btn-raise').disabled); };
   $('presets').onclick = e => { const b = e.target.closest('.preset'); if (b && !b.disabled) act('raise', +b.dataset.to); };
   $('bet-slider').oninput = syncBet;
   $('bet-minus').onclick = () => { const s = $('bet-slider'); s.value = Math.max(0, +s.value - 1); syncBet(); };
@@ -591,7 +646,7 @@ function askShow(view, reason) {
 // ======================================================================= leaving, busting, tournaments
 function leaveTable() {
   const r = sit.finish();
-  const msg = sit.mode === 'cash' ? `<h2>${r.net >= 0 ? 'Up ' + money(r.net) : 'Down ' + money(-r.net)}</h2><p>You cashed out ${money(r.cashOut)}. Bankroll: ${money(game.bankroll)}.</p>` : '';
+  const msg = sit.mode === 'cash' ? `<h2>${r.net >= 0 ? 'Up ' + money(r.net) : 'Down ' + money(-r.net)}</h2><p>You cashed out ${money(r.cashOut)}.${r.backerPaid ? ` ${BACKER.name} took his half: ${money(r.backerPaid)}.` : ''} Bankroll: ${money(game.bankroll)}.</p>` : '';
   backToLobby(); if (msg) modal(msg + `<button class="btn primary" data-act="ok">OK</button>`, {});
 }
 function humanBusted() {
@@ -623,7 +678,7 @@ function finishTourney() {
   backToLobby();
   const unlockedNew = r.place <= 2 && r.unlocked > lvl;
   modal(`<div class="eyebrow">${esc(VENUES[lvl - 1].name)}</div><h2>${r.place === 1 ? 'You won the tournament!' : `You finished ${ordinal(r.place)}`}</h2>
-    <p>${r.prize ? `Prize: ${money(r.prize)}.` : `${esc(winnerName)} won it.`} Bankroll: ${money(game.bankroll)}.${unlockedNew ? `<br><b>Level ${r.unlocked} unlocked.</b>` : ''}</p>
+    <p>${r.prize ? `Prize: ${money(r.prize)}.` : `${esc(winnerName)} won it.`}${r.backerPaid ? ` ${BACKER.name} took his half: ${money(r.backerPaid)}.` : ''} Bankroll: ${money(game.bankroll)}.${unlockedNew ? `<br><b>Level ${r.unlocked} unlocked.</b>` : ''}</p>
     <div class="standings">${standings.map(x => `<div class="st-row ${x.seat === 0 ? 'me' : ''}"><span class="st-place">${ordinal(x.place)}</span><span class="st-face">${x.seat ? faceHTML(x.name, x.look, 30) : youFace()}</span><span class="st-name">${esc(x.seat === 0 ? 'You' : x.name)}</span><span class="st-prize">${x.prize ? money(x.prize) : ''}</span></div>`).join('')}</div>
     <button class="btn primary" data-act="ok">OK</button>`, {});
 }

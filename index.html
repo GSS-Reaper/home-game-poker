@@ -27,10 +27,12 @@
       </div>
       <div class="bankroll"><div class="eyebrow">Bankroll</div><div id="bankroll" class="big-num">$100</div></div>
     </header>
-    <div id="infusion" class="card infusion hidden">
-      <div><strong>You're broke.</strong> The cookie jar has <span id="infusion-amt">$100</span> in it.</div>
-      <button class="btn primary" id="btn-infusion">Take it</button>
+    <div id="backer" class="card backer hidden">
+      <div class="backer-row"><div class="backer-face" id="backer-face"></div>
+        <div><div class="backer-say" id="backer-say"></div><div class="small muted" id="backer-terms"></div></div></div>
+      <div class="row gap" style="margin-top:10px"><button class="btn ghost" id="btn-backer-no">Not now</button><button class="btn primary" id="btn-backer">Take the stake</button></div>
     </div>
+    <div id="debt" class="debt hidden"></div>
     <div class="tabs" role="tablist">
       <button class="tab active" data-tab="cash" role="tab">Cash</button>
       <button class="tab" data-tab="ladder" role="tab">Tournaments</button>
@@ -114,6 +116,7 @@
       <div class="you-cards" id="you-cards"></div>
       <button class="ffwd hidden" id="ffwd">Skip to the end of this hand ⏩</button>
       <div class="controls" id="controls">
+        <div class="quick hidden" id="quick"></div>
         <div class="action-row" id="action-row">
           <button class="act fold" id="btn-fold">Fold</button>
           <button class="act call" id="btn-call">Check</button>

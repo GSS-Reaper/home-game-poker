@@ -30,7 +30,9 @@ export const BLIND_LEVELS = [[10, 20], [15, 30], [25, 50], [50, 100], [75, 150],
 export const HANDS_PER_LEVEL = 10;
 export const TOURNEY_CHIPS = 1500;
 export const START_BANKROLL = 10000;     // $100
-export const INFUSION = 10000;           // $100 from the cookie jar
+export const INFUSION = 10000;           // (legacy) cookie jar
+export const BANKROLL_MULT = 4;          // bankroll rule: never sit down with more than a quarter of your bankroll
+export const BACKER = { name: 'Sal', share: .5, payback: 1.5 };   // the backer takes half your winnings until paid back 1.5x
 export const SEVEN_DEUCE_RATE = .0125;   // $0.25 per player in a $20 game
 
 export const money = c => {
@@ -124,10 +126,31 @@ export class Game {
 
   // ------------------------------------------------------------ money
   canAfford(c) { return this.s.bankroll >= c; }
-  needsInfusion() {
-    const cheapest = Math.min(CASH_STAKES[0].buyIn, LADDER[0].buyIn);
-    return !this.s.current && this.s.bankroll < cheapest;
+  /** bankroll rule: a buy-in can be at most a quarter of your bankroll */
+  needFor(buyIn) { return buyIn * BANKROLL_MULT; }
+  canEnter(buyIn) { return this.s.bankroll >= this.needFor(buyIn); }
+  get backer() { return (this.s.backer ??= { owed: 0, stakes: 0, lent: 0, repaid: 0 }); }
+  /** Sal will stake you back up to one level below your best tournament level (never below level 1) */
+  backerOffer() {
+    if (this.s.current) return null;
+    const lvl = Math.max(1, this.s.ladder.unlocked - 1);
+    const need = this.needFor(LADDER[lvl - 1].buyIn);
+    if (this.s.bankroll >= need) return null;
+    const amount = Math.ceil((need - this.s.bankroll) / 1000) * 1000;
+    return { level: lvl, amount, owe: Math.round(amount * BACKER.payback), stakes: this.backer.stakes };
   }
+  takeStake() {
+    const o = this.backerOffer(); if (!o) return null;
+    const b = this.backer; b.owed += o.owe; b.stakes++; b.lent += o.amount;
+    this.s.bankroll += o.amount; this.save(); return o;
+  }
+  /** half of any winnings go to the backer until the debt is paid; returns what was paid */
+  repayFrom(winnings) {
+    const b = this.backer; if (!(winnings > 0) || !b.owed) return 0;
+    const pay = Math.min(b.owed, Math.round(winnings * BACKER.share));
+    b.owed -= pay; b.repaid += pay; this.s.bankroll -= pay; return pay;
+  }
+  needsInfusion() { return false; }
   takeInfusion() { this.s.bankroll += INFUSION; this.s.infusions++; this.save(); }
   roomVenue() { return venueForBankroll(this.s.bankroll / 100); }
 }
@@ -268,6 +291,7 @@ export class Sitting {
       const cashOut = t.stacks[0];
       g.s.bankroll += cashOut;
       result = { cashOut, net: cashOut - this.buyIns };
+      result.backerPaid = g.repayFrom(result.net);
       g.s.career.net += result.net;
     } else {
       const order = [...this.finishOrder];
@@ -281,6 +305,7 @@ export class Sitting {
       if (place <= 2 && g.s.ladder.unlocked === this.level.level) g.s.ladder.unlocked = Math.min(LADDER.length, this.level.level + 1);
       g.s.ladder.history.push({ level: this.level.level, place, prize, at: Date.now() });
       result = { place, prize, net: prize - this.level.buyIn, unlocked: g.s.ladder.unlocked };
+      result.backerPaid = g.repayFrom(prize);
     }
     for (const ap of this.aps) { ap.endSession(); g.saveAP(ap); }
     g.s.sessionCount++; g.s.current = null; g.s.lastPlayedAt = Date.now();
