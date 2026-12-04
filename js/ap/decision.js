@@ -128,6 +128,7 @@ function preflop(ap, view, rng) {
     let callNeed = need + .06 + .03 * Math.min(10, sizeBB / 2.5) + .07 * (nR - 1);
     if (ap.char.traits.level >= 1 || ap.skill > .4) callNeed += .35 * ((1 - m.get('pfr')) - .88);
     if (m.has('tight_player')) callNeed += .05;
+    callNeed -= .045 * (1 - ap.skill) * (limpersBefore(acts, r) > 0 || view.inHand.length > 3 ? 1.4 : 1);   // amateurs love to see flops, more so in family pots
     callNeed -= .45 * (eff(ap, 'stick') - .5) * .3;
     callNeed -= .12 * ap.rel(r.seat).grudge;
     if (view.seat === view.bbSeat) callNeed -= .05;                    // "but I was in the big blind!"
@@ -274,6 +275,7 @@ function postflop(ap, view, rng) {
     let evc = (Ecall * pot - lam * (1 - Ecall) * toCall) / P;
     if (cls === 'draw' && !river) evc += .06 * (1.2 - ap.char.traits.probSensitivity);         // implied-odds feel
     if (toCall >= .4 * stack && stack / view.bb >= 15) evc -= bustFear * (1 - Ecall) * (toCall >= .9 * stack ? 2.6 : 1.6);
+    if ((cls === 'medium' || cls === 'draw') && toCall >= .45 * stack && stack / view.bb >= 15) evc -= .22 * (1.1 - St);   // one pair isn't worth my whole stack (usually)
     add('call', 0, evc, 'call');
   }
   // bet / raise candidates
@@ -299,6 +301,7 @@ function postflop(ap, view, rng) {
       const oppAdd = to - view.currentBet;
       let ev = (f * pot + (1 - f) * (Ec * (pot + oppAdd) - lam * (1 - Ec) * addAmt)) / P;
       if (to >= view.maxTo * .9) ev -= bustFear * (1 - E) * 2.6;
+      if ((cls === 'medium' || cls === 'draw' || cls === 'air') && addAmt >= .45 * stack && stack / view.bb >= 15) ev -= .3 * (1 - .5 * tilt);
       if (ratio > 1.6 && !(sigs.includes('S4') && cls === 'nuts')) ev -= .1 * (ratio - 1.6) * (1 - tilt);
       let extra = 0;
       if (friendSoft && E < .5) extra -= .3;
@@ -332,7 +335,7 @@ function postflop(ap, view, rng) {
 /** Candidate sizes from the AP's own sizing policy (the betting tell) + a couple of alternatives. */
 function betSizes(ap, view, cls, rng, c) {
   const pot = view.pot, P = pot + view.toCall, sigs = ap.char.signatures;
-  let x = ap.char.sizing[cls] ?? .5, label = 'policy';
+  let x = (ap.char.sizing[cls] ?? .5) * (c.multi ? .82 : 1), label = 'policy';   // smaller bets into several players
   if (ap.char.reverser && rng.next() < .5) { const swap = { nuts: 'air', air: 'nuts', strong: 'medium', medium: 'strong' }; x = ap.char.sizing[swap[cls]] ?? x; label = 'reversed'; }
   if (!c.facing) {
     if (sigs.includes('S1') && (cls === 'nuts' || cls === 'strong') && view.street !== 'river') { x = .22 + rng.uniform(0, .08); label = 'S1'; }
@@ -378,3 +381,5 @@ export function tourneyPressure(ap, view) {
   const base = away === 1 ? 1 : .45;
   return base * clamp(1.3 - .45 * rel, .2, 1) * (.6 + .4 * ap.char.traits.lossSensitivity);
 }
+
+function limpersBefore(acts, raise) { let n = 0; for (const a of acts) { if (a === raise) break; if (a.action === 'call') n++; } return n; }
