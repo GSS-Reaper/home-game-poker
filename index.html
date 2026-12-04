@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Home Game">
+<meta name="theme-color" content="#111214">
+<title>Home Game Poker</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+  <!-- ============ LOBBY ============ -->
+  <section id="lobby" class="screen">
+    <header class="lobby-head">
+      <div>
+        <div class="eyebrow" id="room-name">Kitchen table</div>
+        <h1>Home Game</h1>
+      </div>
+      <div class="bankroll"><div class="eyebrow">Bankroll</div><div id="bankroll" class="big-num">$100</div></div>
+    </header>
+    <div id="infusion" class="card infusion hidden">
+      <div><strong>You're broke.</strong> The cookie jar has <span id="infusion-amt">$100</span> in it.</div>
+      <button class="btn primary" id="btn-infusion">Take it</button>
+    </div>
+    <div class="tabs" role="tablist">
+      <button class="tab active" data-tab="cash" role="tab">Cash game</button>
+      <button class="tab" data-tab="ladder" role="tab">Tournaments</button>
+      <button class="tab" data-tab="settings" role="tab">Settings</button>
+    </div>
+    <div class="tab-body" id="tab-cash">
+      <p class="hint">Friendly game: if someone busts, they buy back in. Leave whenever you like and your stack goes back into your bankroll.</p>
+      <div id="stakes" class="list"></div>
+    </div>
+    <div class="tab-body hidden" id="tab-ladder">
+      <p class="hint">Six players, out is out. Finish first or second to unlock the next level. Bigger buy-ins mean bigger prizes and tougher players.</p>
+      <div id="ladder" class="list"></div>
+    </div>
+    <div class="tab-body hidden" id="tab-settings">
+      <div class="setting">
+        <label for="set-difficulty">Cash-game opponents</label>
+        <input type="range" id="set-difficulty" min="0" max="1" step="0.05">
+        <div class="range-labels"><span>Home amateurs</span><span id="difficulty-label"></span><span>Casino regulars</span></div>
+        <p class="hint small">This sets the table's average. Individual players still vary.</p>
+      </div>
+      <label class="toggle"><span>7-2 rule<small>Win with 7-2 offsuit and everyone pays you a bounty (1.25% of the buy-in each)</small></span><input type="checkbox" id="set-seven"></label>
+      <label class="toggle"><span>Rising blinds in tournaments<small>Blinds go up every 10 hands</small></span><input type="checkbox" id="set-blinds"></label>
+      <label class="toggle"><span>Testing mode<small>Show each player's type, and a "What they think of me" button</small></span><input type="checkbox" id="set-testing"></label>
+      <label class="toggle"><span>Deal automatically<small>Off: tap "Deal next hand" between hands</small></span><input type="checkbox" id="set-autodeal"></label>
+      <div class="setting">
+        <label for="set-speed">Opponents' thinking speed</label>
+        <input type="range" id="set-speed" min="0.3" max="1.5" step="0.1">
+        <div class="range-labels"><span>Quick</span><span>Natural</span><span>Slow</span></div>
+      </div>
+      <div class="setting">
+        <label for="set-name">Your name at the table</label>
+        <input type="text" id="set-name" maxlength="14" autocomplete="off">
+      </div>
+      <div class="card">
+        <div class="row"><strong>Logs for Claude</strong><span id="log-count" class="muted"></span></div>
+        <p class="hint small">Every hand is recorded, including what each player was thinking. Tap below, then choose Google Drive (or Mail) to send the file.</p>
+        <button class="btn" id="btn-export">Send logs to Claude</button>
+      </div>
+      <div class="card">
+        <div class="row"><strong>Career</strong></div>
+        <div id="career" class="muted small"></div>
+      </div>
+      <button class="btn danger-outline" id="btn-reset">Start over (erase everything)</button>
+      <p class="muted small center" id="version">v2.0</p>
+    </div>
+  </section>
+
+  <!-- ============ TABLE ============ -->
+  <section id="table-screen" class="screen hidden">
+    <div class="room">
+      <div class="wall"></div><div class="floor"></div><div class="lamp"></div>
+    </div>
+    <header class="table-head">
+      <button class="icon-btn" id="btn-leave" aria-label="Leave table">‹ Leave</button>
+      <div class="table-title"><div id="venue-name" class="eyebrow"></div><div id="blinds" class="blinds"></div></div>
+      <button class="icon-btn" id="btn-log" aria-label="Hand log and flags">Log ⚑</button>
+    </header>
+    <div class="felt-wrap">
+      <div class="felt" id="felt">
+        <div class="dealer" id="dealer"></div>
+        <div class="center">
+          <div class="pot" id="pot"><span class="pot-label">Pot</span> <span id="pot-amt">0</span></div>
+          <div class="board" id="board"></div>
+          <div class="table-msg" id="table-msg"></div>
+        </div>
+      </div>
+      <div id="seats"></div>
+      <div id="fx"></div>
+    </div>
+    <div class="you-area">
+      <div class="you-cards" id="you-cards"></div>
+      <div class="controls" id="controls">
+        <div class="action-row" id="action-row">
+          <button class="act fold" id="btn-fold">Fold</button>
+          <button class="act call" id="btn-call">Check</button>
+          <button class="act raise" id="btn-raise">Raise</button>
+        </div>
+        <div class="bet-panel hidden" id="bet-panel">
+          <div class="presets" id="presets"></div>
+          <div class="slider-row">
+            <button class="step" id="bet-minus" aria-label="Smaller">−</button>
+            <input type="range" id="bet-slider">
+            <button class="step" id="bet-plus" aria-label="Bigger">+</button>
+          </div>
+          <div class="confirm-row">
+            <button class="btn ghost" id="bet-cancel">Cancel</button>
+            <label class="amount"><span id="bet-prefix">$</span><input type="text" inputmode="decimal" id="bet-input" autocomplete="off"></label>
+            <button class="btn primary" id="bet-go">Raise</button>
+          </div>
+        </div>
+        <div class="between hidden" id="between">
+          <button class="btn primary wide" id="btn-deal">Deal next hand</button>
+        </div>
+        <div class="between hidden" id="showmuck">
+          <button class="btn wide" id="btn-muck">Muck</button>
+          <button class="btn primary wide" id="btn-show">Show my cards</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ SHEETS ============ -->
+  <div class="scrim hidden" id="scrim"></div>
+  <div class="sheet hidden" id="sheet-log">
+    <div class="sheet-grip"></div>
+    <div class="flag-row">
+      <button class="btn flag" data-flag="bug">🐞 Bug</button>
+      <button class="btn flag" data-flag="unnatural">🤖 Felt off / robotic</button>
+      <button class="btn flag" data-flag="note">✎ Note</button>
+    </div>
+    <div class="log" id="log"></div>
+  </div>
+  <div class="sheet hidden" id="sheet-player"></div>
+  <div class="sheet hidden" id="sheet-flag">
+    <div class="sheet-grip"></div>
+    <h3 id="flag-title">Flag this hand</h3>
+    <p class="hint small" id="flag-hint"></p>
+    <textarea id="flag-text" rows="4" placeholder="What happened? (optional, but it helps)"></textarea>
+    <div class="row gap"><button class="btn ghost" id="flag-cancel">Cancel</button><button class="btn primary" id="flag-save">Save flag</button></div>
+  </div>
+  <div class="modal hidden" id="modal"><div class="modal-card" id="modal-card"></div></div>
+  <div class="toast hidden" id="toast"></div>
+</div>
+<script type="module" src="js/app/main.js"></script>
+</body>
+</html>

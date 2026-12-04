@@ -1,0 +1,194 @@
+// Who the APs are. Archetypes are calibrated to the research targets
+// (Report 1 A1; Report 3 #4/#5). Characters = archetype + personal traits +
+// signature lines + sizing/timing habits + voice + portrait spec.
+import { RNG } from '../engine/cards.js';
+
+const clamp = (x, lo = 0, hi = 1) => Math.max(lo, Math.min(hi, x));
+
+// Base tendencies per archetype. looseness≈target VPIP share; aggression≈how often bets/raises vs calls.
+// skill: 0 = clueless rec … 1 = strong regular. lambda = weight of the "what would a person like me do" anchor.
+export const ARCHETYPES = {
+  station:   { label: 'Calling station', blurb: 'Plays lots of hands, hates folding, rarely raises.', looseness: 0.48, aggression: 0.14, bluff: .07, stick: .88, foldShift: -.18, skill: [.12, .30], limp: .75, raiseGate: true, cbet: .35, barrel: .25, threeBet: .02, posAware: .1, lambda: 2.2, tempo: .45 },
+  weekend:   { label: 'Weekend warrior', blurb: 'Loose and friendly, bets big with big hands, calls a lot.', looseness: 0.4, aggression: 0.28, bluff: .14, stick: .62, foldShift: -.08, skill: [.25, .42], limp: .55, raiseGate: true, cbet: .55, barrel: .3, threeBet: .03, posAware: .2, lambda: 1.8, tempo: .45 },
+  lagfish:   { label: 'Wild aggressive', blurb: 'Raises and bluffs a lot; big late bets are usually real.', looseness: 0.46, aggression: 0.66, bluff: .55, stick: .5, foldShift: .0, skill: [.18, .38], limp: .15, raiseGate: false, cbet: .8, barrel: .55, threeBet: .12, posAware: .25, lambda: 1.6, tempo: .3 },
+  weaktight: { label: 'Cautious', blurb: 'Plays few hands, folds to pressure, overbets to end hands.', looseness: 0.25, aggression: 0.35, bluff: .06, stick: .22, foldShift: .16, skill: [.25, .4], limp: .35, raiseGate: true, cbet: .6, barrel: .25, threeBet: .02, posAware: .25, lambda: 1.8, tempo: .65 },
+  omc:       { label: 'Old-school rock', blurb: 'Waits for big hands. When he raises, believe him.', looseness: 0.17, aggression: 0.42, bluff: .03, stick: .3, foldShift: .08, skill: [.4, .55], limp: .45, raiseGate: true, cbet: .7, barrel: .35, threeBet: .04, posAware: .3, lambda: 1.6, tempo: .6 },
+  grinder:   { label: 'Casino regular', blurb: 'Solid, position-aware, value-bets thin, bluffs selectively.', looseness: 0.31, aggression: 0.62, bluff: .32, stick: .34, foldShift: .02, skill: [.62, .8], limp: .05, raiseGate: false, cbet: .68, barrel: .45, threeBet: .09, posAware: .85, lambda: .6, tempo: .5 },
+  thinker:   { label: 'Sharp regular', blurb: 'Thinks a level deeper, hard to read, adjusts fast.', looseness: 0.32, aggression: 0.62, bluff: .36, stick: .3, foldShift: .04, skill: [.82, .95], limp: .03, raiseGate: false, cbet: .62, barrel: .48, threeBet: .11, posAware: .95, lambda: .3, tempo: .55 },
+  gambler:   { label: 'Action player', blurb: 'Here to gamble: plays most hands, loves big pots.', looseness: 0.55, aggression: 0.45, bluff: .35, stick: .75, foldShift: -.12, skill: [.1, .25], limp: .4, raiseGate: false, cbet: .65, barrel: .4, threeBet: .06, posAware: .1, lambda: 1.9, tempo: .3 },
+  social:    { label: 'Social player', blurb: 'Here for the company. Chatty, curious calls, few bluffs.', looseness: 0.36, aggression: 0.22, bluff: .1, stick: .68, foldShift: -.1, skill: [.2, .35], limp: .6, raiseGate: true, cbet: .45, barrel: .2, threeBet: .02, posAware: .15, lambda: 2.0, tempo: .5 },
+};
+
+// Sizing policy by hand class (fraction of pot). Recreational gaps are wide (tells); regs compress.
+const SIZING_BASE = { nuts: .85, strong: .7, medium: .4, draw: .45, air: .5 };
+
+// Signature lines (Report 3, S1–S24). Each AP gets 1–2.
+export const SIGNATURES = {
+  S1: 'limit-style monster (small bets with big hands)',
+  S2: 'min-raise with value',
+  S3: 'cheap triple-barrel bluff',
+  S4: 'river overbet/jam = very strong',
+  S6: 'protection bet on wet boards',
+  S7: 'small river block bet with medium hands',
+  S8: 'check-raise = two pair+',
+  S10: 'big c-bet, jams over a raise with an overpair',
+  S11: 'one-and-done c-bet',
+  S12: 'small freeze donk with medium hands',
+  S14: 'limp-reraise with premiums',
+  S15: 'check-calls down with any pair',
+  S16: 'scared check on scary rivers',
+  S20: 'rare raise = the nuts',
+};
+const ARCH_SIGNATURES = {
+  station: ['S15', 'S2', 'S7', 'S16'], weekend: ['S1', 'S2', 'S7', 'S16'], lagfish: ['S3', 'S10', 'S4'],
+  weaktight: ['S6', 'S16', 'S11'], omc: ['S14', 'S20', 'S8', 'S2'], grinder: ['S11', 'S8', 'S6'],
+  thinker: ['S8', 'S6'], gambler: ['S4', 'S10', 'S12'], social: ['S15', 'S7', 'S12', 'S1'],
+};
+const TIMING_HABITS = ['snap_check_weak', 'tank_then_strong', 'snap_bet_bluff', 'quick_call_draw', 'even'];
+
+// Hand-authored regulars. More characters are generated procedurally (rotation).
+const AUTHORED = [
+  { name: 'Dot', arch: 'omc', skill: .5, voice: 'warm', bio: 'Retired schoolteacher. Patient, notices everything, hums when she likes her hand.', look: { age: 70, sex: 'f', hair: 'bun', hairColor: '#d8d4cc', skin: 2, glasses: true, shirt: '#7a5c8f' }, traits: { volatility: .2, closure: .3, credulity: .5, chattiness: .45 }, drinker: false },
+  { name: 'Gus', arch: 'lagfish', skill: .3, voice: 'gruff', bio: 'Construction foreman. Loud, proud, will not be pushed around.', look: { age: 48, sex: 'm', hair: 'short', hairColor: '#3b2a1e', skin: 1, beard: true, shirt: '#b5523b' }, traits: { volatility: .8, ego: .9, lossSensitivity: .85, chattiness: .75 }, drinker: true },
+  { name: 'Priya', arch: 'thinker', skill: .9, voice: 'nerdy', bio: 'Data engineer. Counts outs, thinks a level deeper, gives very little away.', look: { age: 31, sex: 'f', hair: 'long', hairColor: '#1c1412', skin: 4, glasses: true, shirt: '#2f5d7c' }, traits: { volatility: .25, closure: .2, chattiness: .3 }, drinker: false },
+  { name: 'Marty', arch: 'station', skill: .2, voice: 'friendly', bio: 'Retired car salesman. Here for the stories. Calls "just to see."', look: { age: 64, sex: 'm', hair: 'bald', hairColor: '#9a9a9a', skin: 0, shirt: '#3f7a4a' }, traits: { chattiness: .95, volatility: .35, credulity: .45 }, drinker: true },
+  { name: 'Lena', arch: 'weaktight', skill: .3, voice: 'nervous', bio: 'Grad student, third time playing. Careful, nervous, learning fast.', look: { age: 25, sex: 'f', hair: 'bob', hairColor: '#a8642e', skin: 0, shirt: '#e0a03c' }, traits: { volatility: .55, adaptability: .85, closure: .2, chattiness: .45 }, drinker: false },
+  { name: 'Ray', arch: 'gambler', skill: .2, voice: 'showman', bio: 'Old-school gambler with a lucky hand (7-2!) and a short fuse.', look: { age: 58, sex: 'm', hair: 'slick', hairColor: '#2a2a2a', skin: 2, beard: true, shirt: '#8a1f2b', hat: 'fedora' }, traits: { volatility: .85, ego: .75, lossSensitivity: .9, chattiness: .85, superstition: .9 }, drinker: true },
+  { name: 'Sol', arch: 'grinder', skill: .75, voice: 'quiet', bio: 'Quiet regular. Balanced, hard to read, slow to tilt.', look: { age: 42, sex: 'm', hair: 'short', hairColor: '#111', skin: 5, shirt: '#3a3f4a' }, traits: { volatility: .15, chattiness: .12 }, drinker: false },
+  { name: 'Tomás', arch: 'lagfish', skill: .38, voice: 'cocky', bio: 'Learned online. Aggressive, overbets, tilts when it doesn\'t work.', look: { age: 27, sex: 'm', hair: 'curly', hairColor: '#1a120c', skin: 3, shirt: '#22323f', hat: 'cap' }, traits: { volatility: .7, ego: .7, chattiness: .6 }, drinker: true },
+  { name: 'Bev', arch: 'social', skill: .25, voice: 'friendly', bio: 'Book-club organizer. Plays for the company, gets restless folding.', look: { age: 55, sex: 'f', hair: 'curly', hairColor: '#c9a15a', skin: 1, glasses: true, shirt: '#c9577a' }, traits: { chattiness: .9, patience: .2 }, drinker: true },
+  { name: 'Hank', arch: 'omc', skill: .45, voice: 'oldtimer', bio: 'Ex-accountant. Waits for aces. Waits some more.', look: { age: 73, sex: 'm', hair: 'side', hairColor: '#cfcfcf', skin: 1, glasses: true, shirt: '#6b6152', hat: 'flatcap' }, traits: { patience: .95, adaptability: .25, chattiness: .3 }, drinker: false },
+  { name: 'Keisha', arch: 'grinder', skill: .7, voice: 'cool', bio: 'Nurse who plays the casino on her nights off. Disciplined and dry-witted.', look: { age: 36, sex: 'f', hair: 'braids', hairColor: '#120c0a', skin: 5, shirt: '#355e57' }, traits: { volatility: .3, chattiness: .45 }, drinker: false },
+  { name: 'Walt', arch: 'weekend', skill: .32, voice: 'gruff', bio: 'Plumber. Loves a big pot and a cold beer. Bets big when he has it.', look: { age: 51, sex: 'm', hair: 'short', hairColor: '#6b4a2f', skin: 1, beard: true, shirt: '#4a6fa5', hat: 'cap' }, traits: { chattiness: .6, volatility: .5 }, drinker: true },
+  { name: 'Mei', arch: 'thinker', skill: .85, voice: 'cool', bio: 'Accountant by day. Quietly takes everyone\'s money, apologizes for it.', look: { age: 39, sex: 'f', hair: 'long', hairColor: '#0e0b0a', skin: 3, shirt: '#5a3d6e' }, traits: { volatility: .2, chattiness: .35 }, drinker: false },
+  { name: 'Duke', arch: 'gambler', skill: .15, voice: 'showman', bio: 'Real-estate guy with a gold watch. Here to have fun and buy pots.', look: { age: 60, sex: 'm', hair: 'slick', hairColor: '#e2e2e2', skin: 0, shirt: '#1f1f1f' }, traits: { chattiness: .8, ego: .85, volatility: .6 }, drinker: true },
+  { name: 'Rosa', arch: 'weekend', skill: .35, voice: 'warm', bio: 'Restaurant owner. Generous, loves to gamble a little, remembers everything.', look: { age: 47, sex: 'f', hair: 'long', hairColor: '#3a1f14', skin: 2, shirt: '#b8423a' }, traits: { chattiness: .7, memory: .85 }, drinker: true },
+  { name: 'Eli', arch: 'weaktight', skill: .35, voice: 'nervous', bio: 'Junior lawyer. Over-thinks every decision, hates losing a big pot.', look: { age: 29, sex: 'm', hair: 'short', hairColor: '#4a3426', skin: 0, glasses: true, shirt: '#5f7d95' }, traits: { lossSensitivity: .8, closure: .7, chattiness: .35 }, drinker: false },
+];
+
+// Name pools for procedurally generated newcomers (rotation).
+const NEW_NAMES = {
+  f: ['Ana', 'June', 'Carla', 'Nadia', 'Grace', 'Tess', 'Ivy', 'Lou', 'Maya', 'Fran', 'Joy', 'Ines', 'Rhea', 'Sam', 'Pat', 'Vi', 'Lucy', 'Dee'],
+  m: ['Frank', 'Omar', 'Nate', 'Vic', 'Lou', 'Arjun', 'Sal', 'Joe', 'Theo', 'Rudy', 'Ben', 'Kofi', 'Hal', 'Max', 'Dan', 'Jules', 'Abe', 'Carl'],
+};
+const VOICES = ['warm', 'gruff', 'nerdy', 'friendly', 'nervous', 'showman', 'quiet', 'cocky', 'oldtimer', 'cool'];
+const BIO_BITS = {
+  station: ['Loves to see a flop.', 'Will call "just to keep you honest."', 'Never met a pair he could fold.'],
+  weekend: ['Weekend player, big swings.', 'Bets big when it\'s good.', 'Plays for the stories.'],
+  lagfish: ['Raises first, asks later.', 'Loves pressure.', 'Learned from TV poker.'],
+  weaktight: ['Careful with every chip.', 'Folds to pressure.', 'New-ish to the game.'],
+  omc: ['Plays only premiums.', 'Has seen it all.', 'A raise means a monster.'],
+  grinder: ['Plays the casino most weeks.', 'Solid and patient.', 'Tracks his results.'],
+  thinker: ['Thinks a level deeper.', 'Studies the game.', 'Very hard to read.'],
+  gambler: ['Here to gamble.', 'Loves big pots.', 'Money is for spending.'],
+  social: ['Here for the company.', 'Talks through every hand.', 'Curious calls.'],
+};
+const JOBS = ['Teacher', 'Mechanic', 'Chef', 'Dentist', 'Barber', 'Electrician', 'Pharmacist', 'Realtor', 'Firefighter', 'Librarian', 'Software tester', 'Bartender', 'Retired cop', 'Florist', 'Truck driver', 'Architect', 'Nurse', 'Musician'];
+
+function hashStr(s) { let h = 2166136261; for (const ch of s) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; }
+
+/** Build a full character from a seed spec. */
+export function makeCharacter(spec, seed) {
+  const rng = new RNG(seed ?? hashStr(spec.name));
+  const A = ARCHETYPES[spec.arch];
+  const skill = clamp(spec.skill ?? rng.uniform(...A.skill));
+  const t = Object.assign({
+    volatility: clamp(rng.uniform(.2, .8) - .35 * (skill - .5)),
+    lossSensitivity: clamp(rng.uniform(.2, 1.0) - .2 * (skill - .5)),
+    ego: rng.uniform(.2, .8), patience: rng.uniform(.3, .8),
+    adaptability: clamp(rng.uniform(.3, .7) + .2 * (skill - .5)),
+    memory: clamp(rng.uniform(.4, .8) + .15 * (skill - .5)),
+    closure: rng.uniform(.15, .8),                       // need for closure: sticky first impressions
+    credulity: clamp(rng.gauss(.56, .08), .35, .8),      // prior that a bet is honest (Bond & DePaulo)
+    chattiness: rng.uniform(.25, .8),
+    selfServing: rng.uniform(.2, .8),
+    superstition: rng.uniform(0, .5) * (1 - skill),
+    expressiveness: rng.uniform(.3, .8),
+  }, spec.traits || {});
+  // learning-rate asymmetry: about half the cast are "optimistic" learners (Lefebvre et al.)
+  const optimistic = rng.chance(.5);
+  t.alphaPos = rng.uniform(.3, .7);
+  t.alphaNeg = optimistic ? t.alphaPos * rng.uniform(.15, .4) : t.alphaPos * rng.uniform(.65, .9);
+  t.lossAversion = clamp(Math.exp(rng.gauss(Math.log(1.5), .25)), 1.0, 3.0);
+  t.probSensitivity = rng.uniform(.6, .9);
+  t.beta = 2.5 + 6 * skill + rng.uniform(-.8, .8);     // choice consistency (inverse temperature)
+  t.level = skill > .8 ? 2 : skill > .5 ? (rng.chance(.6) ? 2 : 1) : skill > .25 ? (rng.chance(.3) ? 1 : 0) + (rng.chance(.4) ? 1 : 0) : (rng.chance(.25) ? 1 : 0);
+  t.level = Math.min(2, t.level);
+  t.hypCapacity = Math.max(1, Math.round(1 + 4 * skill + rng.uniform(-.6, .6)));
+  t.decay = clamp(.6 - .2 * t.memory, .4, .6);
+
+  // tendencies with individual noise
+  const jit = (x, s = .06) => clamp(x + rng.gauss(0, s));
+  const base = {
+    looseness: jit(A.looseness), aggression: jit(A.aggression), bluff: jit(A.bluff), stick: jit(A.stick),
+    foldShift: A.foldShift + rng.gauss(0, .04), limp: jit(A.limp, .08), cbet: jit(A.cbet), barrel: jit(A.barrel),
+    threeBet: clamp(A.threeBet * rng.uniform(.6, 1.5), 0, .3), posAware: clamp(A.posAware + rng.gauss(0, .1)),
+  };
+  // sizing policy: recs wide gaps (honest), regs compressed; a few reverse
+  const gap = skill > .75 ? .25 : skill > .5 ? .6 : 1.0;
+  const sizing = {};
+  for (const [k, v] of Object.entries(SIZING_BASE)) sizing[k] = clamp(.6 + (v - .6) * gap + rng.gauss(0, .05), .25, 1.3);
+  if (spec.arch === 'weaktight') { sizing.strong = clamp(sizing.strong + .25, .3, 1.3); sizing.nuts = clamp(sizing.nuts + .2, .3, 1.4); }
+  const reverser = spec.arch === 'thinker' && rng.chance(.5);
+  const sigPool = ARCH_SIGNATURES[spec.arch];
+  const signatures = spec.signatures ?? rng.sample(sigPool, rng.chance(.5) ? 2 : 1);
+  const timingHabit = spec.timingHabit ?? (skill > .75 ? 'even' : rng.pick(TIMING_HABITS.slice(0, 4)));
+  return {
+    name: spec.name, arch: spec.arch, archLabel: A.label, archBlurb: A.blurb, skill, voice: spec.voice ?? rng.pick(VOICES),
+    bio: spec.bio ?? `${rng.pick(JOBS)}. ${rng.pick(BIO_BITS[spec.arch])}`,
+    look: Object.assign(randomLook(rng, spec.look?.sex), spec.look || {}),
+    traits: t, base, sizing, reverser, signatures, timingHabit,
+    lambda: A.lambda * (0.8 + 0.4 * rng.next()), raiseGate: A.raiseGate,
+    tempo: clamp(A.tempo + rng.gauss(0, .12)),
+    roundTo: rng.pick([1, 5, 5, 10, 25]),                  // bet-amount precision quirk (R134)
+    drinker: spec.drinker ?? rng.chance(.5),
+    trajectory: rng.pick(['flat', 'flat', 'flat', 'flat', 'dip_rise', 'dip_rise', 'steady', 'steady', 'steady', 'grinder']),
+    seed: seed ?? hashStr(spec.name),
+  };
+}
+
+function randomLook(rng, sex) {
+  sex = sex ?? (rng.chance(.5) ? 'f' : 'm');
+  const hairs = sex === 'f' ? ['long', 'bob', 'curly', 'bun', 'braids', 'short'] : ['short', 'bald', 'curly', 'slick', 'side', 'buzz'];
+  const age = Math.round(rng.uniform(23, 74));
+  const hc = age > 62 ? rng.pick(['#d8d4cc', '#bdbdbd', '#e8e6e1']) : rng.pick(['#1c1412', '#3b2a1e', '#6b4a2f', '#a8642e', '#c9a15a', '#111', '#4a3426']);
+  return { sex, age, hair: rng.pick(hairs), hairColor: hc, skin: rng.int(6), glasses: rng.chance(.3), beard: sex === 'm' && rng.chance(.35),
+    shirt: rng.pick(['#2f5d7c', '#7a5c8f', '#b5523b', '#3f7a4a', '#c9577a', '#355e57', '#6b6152', '#4a6fa5', '#8a1f2b', '#22323f', '#e0a03c']),
+    hat: rng.chance(.12) ? rng.pick(['cap', 'fedora', 'flatcap', 'beanie']) : null };
+}
+
+/** The standing roster: authored regulars + a few generated newcomers. */
+export function defaultRoster(seed = 7) {
+  const rng = new RNG(seed);
+  const roster = AUTHORED.map((s, i) => makeCharacter(s, hashStr(s.name) ^ seed));
+  const used = new Set(roster.map(c => c.name));
+  for (let i = 0; i < 8; i++) roster.push(newcomer(rng, used));
+  return roster;
+}
+
+export function newcomer(rng, used = new Set(), arch = null, skill = null) {
+  const sex = rng.chance(.5) ? 'f' : 'm';
+  let name; let guard = 0;
+  do { name = rng.pick(NEW_NAMES[sex]); guard++; } while (used.has(name) && guard < 50);
+  used.add(name);
+  arch = arch ?? rng.pick(['station', 'weekend', 'weekend', 'lagfish', 'weaktight', 'omc', 'grinder', 'gambler', 'social', 'social', 'thinker']);
+  return makeCharacter({ name, arch, skill: skill ?? undefined, look: { sex } }, rng.int(2 ** 31));
+}
+
+/**
+ * Pick a table of `n` characters whose average skill ≈ target (0 = home amateurs, 1 = casino regulars),
+ * while individual skills still vary. Prefers regulars who haven't played recently (rotation).
+ */
+export function pickTable(roster, n, targetSkill, rng, opts = {}) {
+  const pool = roster.filter(c => !opts.exclude?.includes(c.name));
+  let best = null, bestErr = 1e9;
+  for (let tries = 0; tries < 400; tries++) {
+    const pick = rng.sample(pool, n);
+    const avg = pick.reduce((a, c) => a + c.skill, 0) / n;
+    const spread = Math.max(...pick.map(c => c.skill)) - Math.min(...pick.map(c => c.skill));
+    const recency = pick.reduce((a, c) => a + (opts.lastSeen?.[c.name] ?? 0), 0) * .02;
+    const err = Math.abs(avg - targetSkill) + (spread < .15 ? .1 : 0) + recency;
+    if (err < bestErr) { bestErr = err; best = pick; }
+  }
+  return best;
+}

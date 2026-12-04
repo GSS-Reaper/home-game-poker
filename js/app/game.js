@@ -1,0 +1,268 @@
+// Game state: bankroll, settings, roster of artificial players (with their memories), the
+// tournament ladder, and running a table (cash game or tournament). Saved in localStorage.
+import { Table } from '../engine/table.js';
+import { RNG } from '../engine/cards.js';
+import { defaultRoster, newcomer, pickTable, makeCharacter, ARCHETYPES } from '../ap/cast.js';
+import { AP } from '../ap/player.js';
+import { Director } from '../ap/expression.js';
+import { VENUES, venueForBankroll } from './venues.js';
+
+const KEY = 'hgp.v2.state';
+export const CASH_STAKES = [
+  { id: 'c1', label: '10¢/20¢', sb: 10, bb: 20, buyIn: 2000 },
+  { id: 'c2', label: '25¢/50¢', sb: 25, bb: 50, buyIn: 5000 },
+  { id: 'c3', label: '$0.50/$1', sb: 50, bb: 100, buyIn: 10000 },
+  { id: 'c4', label: '$1/$2', sb: 100, bb: 200, buyIn: 20000 },
+  { id: 'c5', label: '$2/$5', sb: 200, bb: 500, buyIn: 50000 },
+  { id: 'c6', label: '$5/$10', sb: 500, bb: 1000, buyIn: 100000 },
+  { id: 'c7', label: '$10/$20', sb: 1000, bb: 2000, buyIn: 200000 },
+  { id: 'c8', label: '$25/$50', sb: 2500, bb: 5000, buyIn: 500000 },
+  { id: 'c9', label: '$50/$100', sb: 5000, bb: 10000, buyIn: 1000000 },
+  { id: 'c10', label: '$100/$200', sb: 10000, bb: 20000, buyIn: 2000000 },
+];
+// tournament ladder: buy-in in cents; difficulty = average skill of the table
+const LADDER_BUYINS = [20, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 25000, 50000, 100000];
+export const LADDER = LADDER_BUYINS.map((d, i) => ({
+  level: i + 1, buyIn: d * 100, prizes: [.65, .35].map(p => Math.round(d * 100 * 6 * p)),
+  skill: +(.22 + i * (.64 / (LADDER_BUYINS.length - 1))).toFixed(2), venue: VENUES[i].id,
+}));
+export const BLIND_LEVELS = [[10, 20], [15, 30], [25, 50], [50, 100], [75, 150], [100, 200], [150, 300], [200, 400], [300, 600], [400, 800], [600, 1200], [1000, 2000], [1500, 3000], [2000, 4000]];
+export const HANDS_PER_LEVEL = 10;
+export const TOURNEY_CHIPS = 1500;
+export const START_BANKROLL = 10000;     // $100
+export const INFUSION = 10000;           // $100 from the cookie jar
+export const SEVEN_DEUCE_RATE = .0125;   // $0.25 per player in a $20 game
+
+export const money = c => {
+  const neg = c < 0; c = Math.abs(Math.round(c));
+  const s = c % 100 === 0 ? (c / 100).toLocaleString('en-US') : (c / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return (neg ? '−$' : '$') + s;
+};
+export const chipsFmt = c => Math.round(c).toLocaleString('en-US');
+
+export const DEFAULT_SETTINGS = { sevenDeuce: true, risingBlinds: true, difficulty: .3, testing: true, speed: 1, humanName: 'You', autoDeal: false };
+
+export class Game {
+  constructor() {
+    this.rng = new RNG();
+    this.load();
+  }
+  // ------------------------------------------------------------ persistence
+  load() {
+    let s = null;
+    try { s = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch { s = null; }
+    if (!s) {
+      const roster = defaultRoster((Math.random() * 1e9) | 0);
+      s = { v: 2, bankroll: START_BANKROLL, infusions: 0, settings: { ...DEFAULT_SETTINGS }, ladder: { unlocked: 1, history: [] },
+        roster: roster.map(c => ({ char: c })), lastSeen: {}, sessionCount: 0, lastPlayedAt: null, career: { hands: 0, net: 0, tourneys: 0, cashes: 0, wins: 0 }, current: null };
+    }
+    s.settings = { ...DEFAULT_SETTINGS, ...s.settings };
+    this.s = s;
+    this.save();
+  }
+  save() {
+    try { localStorage.setItem(KEY, JSON.stringify(this.s)); }
+    catch (e) { console.warn('save failed', e); this.trimForSpace(); try { localStorage.setItem(KEY, JSON.stringify(this.s)); } catch { /* give up */ } }
+  }
+  trimForSpace() {
+    for (const r of this.s.roster) if (r.memory?.episodes) r.memory.episodes = r.memory.episodes.slice(-40);
+  }
+  reset() { localStorage.removeItem(KEY); this.load(); }
+  get settings() { return this.s.settings; }
+  get bankroll() { return this.s.bankroll; }
+
+  // ------------------------------------------------------------ roster
+  rosterAPs() { return this.s.roster; }
+  apFromRecord(rec, director) {
+    const opts = { humanName: this.settings.humanName, director, rng: new RNG(this.rng.int(2 ** 31)) };
+    return rec.models || rec.memory ? AP.from(rec, opts) : new AP(rec.char, opts);
+  }
+  saveAP(ap) {
+    const i = this.s.roster.findIndex(r => r.char.name === ap.name);
+    const j = ap.toJSON();
+    if (i >= 0) this.s.roster[i] = j; else this.s.roster.push(j);
+  }
+  /** make sure the roster can field a table at this difficulty; grow it with newcomers if needed */
+  ensureCoverage(target) {
+    const chars = this.s.roster.map(r => r.char);
+    const used = new Set(chars.map(c => c.name));
+    const near = chars.filter(c => Math.abs(c.skill - target) < .15).length;
+    let add = Math.max(0, 6 - near);
+    while (add-- > 0) {
+      const arch = target > .7 ? this.rng.pick(['grinder', 'grinder', 'thinker', 'omc']) : target > .5 ? this.rng.pick(['grinder', 'omc', 'thinker', 'weaktight', 'lagfish']) : null;
+      const lo = Math.max(.08, target - .12), hi = Math.min(.95, target + .12);
+      const c = newcomer(this.rng, used, arch, this.rng.uniform(lo, hi));
+      this.s.roster.push({ char: c });
+    }
+  }
+  /** rotation: now and then a non-regular retires and a newcomer shows up */
+  rotate() {
+    const r = this.s.roster;
+    if (r.length > 22 && this.rng.chance(.35)) {
+      const authored = new Set(['Dot', 'Gus', 'Priya', 'Marty', 'Lena', 'Ray', 'Sol', 'Tomás', 'Bev', 'Hank', 'Keisha', 'Walt', 'Mei', 'Duke', 'Rosa', 'Eli']);
+      const cand = r.filter(x => !authored.has(x.char.name) && (x.relations?.[this.settings.humanName]?.sessions ?? 0) < 2);
+      if (cand.length) { const out = this.rng.pick(cand); this.s.roster.splice(r.indexOf(out), 1); }
+    }
+    if (this.rng.chance(.3)) {
+      const used = new Set(r.map(x => x.char.name));
+      this.s.roster.push({ char: newcomer(this.rng, used) });
+    }
+  }
+  pickOpponents(target, n = 5) {
+    this.ensureCoverage(target);
+    const chars = this.s.roster.map(r => r.char);
+    const now = Date.now();
+    const lastSeen = Object.fromEntries(Object.entries(this.s.lastSeen).map(([k, t]) => [k, Math.max(0, 3 - (now - t) / 3.6e6)]));
+    const picked = pickTable(chars, n, target, this.rng, { lastSeen });
+    return picked.map(c => this.s.roster.find(r => r.char.name === c.name));
+  }
+
+  // ------------------------------------------------------------ money
+  canAfford(c) { return this.s.bankroll >= c; }
+  needsInfusion() {
+    const cheapest = Math.min(CASH_STAKES[0].buyIn, LADDER[0].buyIn);
+    return !this.s.current && this.s.bankroll < cheapest;
+  }
+  takeInfusion() { this.s.bankroll += INFUSION; this.s.infusions++; this.save(); }
+  roomVenue() { return venueForBankroll(this.s.bankroll / 100); }
+}
+
+// ======================================================================== a sitting
+/**
+ * One sitting at a table (cash game or tournament). The UI drives hands one at a time.
+ * mode 'cash': {stake}; mode 'tourney': {level}
+ */
+export class Sitting {
+  constructor(game, mode, cfg, log) {
+    this.game = game; this.mode = mode; this.cfg = cfg; this.log = log;
+    const S = game.settings;
+    this.director = new Director();
+    const hoursSince = game.s.lastPlayedAt ? (Date.now() - game.s.lastPlayedAt) / 3.6e6 : 24;
+    let target, venueId;
+    if (mode === 'cash') { target = .2 + .55 * S.difficulty; this.stake = cfg.stake; venueId = game.roomVenue().id; }
+    else { this.level = LADDER[cfg.level - 1]; target = this.level.skill; venueId = this.level.venue; }
+    this.venueId = venueId;
+    this.target = target;
+    game.rotate();
+    const recs = game.pickOpponents(target, 5);
+    this.aps = recs.map(r => game.apFromRecord(r, this.director));
+    for (const ap of this.aps) ap.startSession(hoursSince);
+    this.human = { name: S.humanName, interactive: true };
+    // seat order: human at seat 0, APs around
+    const players = [this.human, ...this.aps];
+    let stacks, sb, bb, sevenAmt;
+    if (mode === 'cash') {
+      stacks = players.map(() => cfg.stake.buyIn); sb = cfg.stake.sb; bb = cfg.stake.bb;
+      sevenAmt = Math.max(1, Math.round(cfg.stake.buyIn * SEVEN_DEUCE_RATE));
+      game.s.bankroll -= cfg.stake.buyIn;
+      this.buyIns = cfg.stake.buyIn;
+    } else {
+      stacks = players.map(() => TOURNEY_CHIPS); [sb, bb] = BLIND_LEVELS[0];
+      sevenAmt = Math.max(1, Math.round(TOURNEY_CHIPS * SEVEN_DEUCE_RATE));
+      game.s.bankroll -= this.level.buyIn;
+      this.blindLevel = 0; this.finishOrder = []; // seats in order of elimination
+    }
+    this.table = new Table(players, { sb, bb, stacks, rng: new RNG(game.rng.int(2 ** 31)),
+      sevenDeuce: { on: S.sevenDeuce, amount: sevenAmt }, firstHandId: game.s.career.hands });
+    this.table.listeners.push(ev => { if (ev.type === 'hand_start') this.director.newHand(ev.hand); });
+    this.handsHere = 0;
+    this.greetings = [];
+    for (const ap of this.aps) { const g = ap.greet(0); if (g) this.greetings.push({ seat: ap.seat, text: g.text }); }
+    this.greetings = this.greetings.slice(0, 2);
+    game.s.current = { mode, startedAt: Date.now(), humanStack: mode === 'cash' ? cfg.stake.buyIn : null, buyIn: mode === 'tourney' ? this.level.buyIn : null };
+    game.save();
+    log?.session({ mode, cfg: mode === 'cash' ? cfg.stake : this.level, opponents: this.aps.map(a => ({ name: a.name, type: a.char.archLabel, skill: +a.skill.toFixed(2) })), venue: venueId, settings: S });
+  }
+  get humanSeat() { return 0; }
+  get humanStack() { return this.table.stacks[0]; }
+
+  /** before each hand: rebuys (cash), blinds (tourney) */
+  prepareHand() {
+    const t = this.table, S = this.game.settings;
+    const notes = [];
+    if (this.mode === 'cash') {
+      for (let i = 1; i < t.n; i++) {
+        const ap = this.aps[i - 1];
+        if (t.stacks[i] <= 0 || (t.stacks[i] < .35 * this.stake.buyIn && ap.rng.chance(.5))) {
+          // friendly game: busted players re-buy (or top up)
+          const add = this.stake.buyIn - t.stacks[i];
+          t.stacks[i] = this.stake.buyIn; notes.push({ seat: i, text: `${ap.name} ${add >= this.stake.buyIn ? 're-buys' : 'tops up'} (${money(add)})` });
+        }
+      }
+    } else {
+      if (S.risingBlinds) {
+        const lvl = Math.min(BLIND_LEVELS.length - 1, Math.floor(this.handsHere / HANDS_PER_LEVEL));
+        if (lvl !== this.blindLevel) { this.blindLevel = lvl; const [sb, bb] = BLIND_LEVELS[lvl]; t.setBlinds(sb, bb, 0); notes.push({ seat: -1, text: `Blinds go up: ${sb}/${bb}` }); }
+      }
+    }
+    return notes;
+  }
+  /** after each hand: eliminations, saving */
+  afterHand(ev) {
+    this.handsHere++;
+    this.game.s.career.hands++;
+    const t = this.table;
+    if (this.mode === 'tourney') {
+      const busted = [];
+      for (let i = 0; i < t.n; i++) if (t.stacks[i] <= 0 && !this.finishOrder.includes(i)) busted.push(i);
+      // players busted in the same hand: smaller starting stack finishes lower
+      busted.sort((a, b) => (ev.startStacks?.[a] ?? 0) - (ev.startStacks?.[b] ?? 0));
+      this.finishOrder.push(...busted);
+    }
+    for (const ap of this.aps) { this.game.saveAP(ap); this.game.s.lastSeen[ap.name] = Date.now(); }
+    this.game.s.lastPlayedAt = Date.now();
+    if (this.game.s.current && this.mode === 'cash') this.game.s.current.humanStack = t.stacks[0];
+    this.game.save();
+  }
+  rebuyHuman() {
+    if (this.mode !== 'cash' || !this.game.canAfford(this.stake.buyIn)) return false;
+    this.game.s.bankroll -= this.stake.buyIn; this.buyIns += this.stake.buyIn;
+    this.table.stacks[0] += this.stake.buyIn; if (this.game.s.current) this.game.s.current.humanStack = this.table.stacks[0]; this.game.save(); return true;
+  }
+  /** tournament status */
+  tourneyState() {
+    if (this.mode !== 'tourney') return null;
+    const alive = this.table.stacks.map((s, i) => [s, i]).filter(([s]) => s > 0);
+    const humanOut = this.table.stacks[0] <= 0;
+    const place = humanOut ? 6 - this.finishOrder.indexOf(0) : null;
+    return { alive: alive.length, humanOut, place, over: alive.length <= 1 };
+  }
+  /** finish the tournament without the human (fast) after they bust */
+  simulateRest() {
+    const t = this.table; let guard = 0;
+    while (t.stacks.filter(s => s > 0).length > 1 && guard++ < 3000) {
+      this.prepareHand();
+      const g = t.playHand(); let r = g.next();
+      while (!r.done) r = g.next(r.value.type === 'decide' ? { kind: 'fold' } : false);
+      this.afterHand({});
+    }
+  }
+  /** leave the table: settle money, close the session for everyone */
+  finish() {
+    const g = this.game, t = this.table;
+    let result = {};
+    if (this.mode === 'cash') {
+      const cashOut = t.stacks[0];
+      g.s.bankroll += cashOut;
+      result = { cashOut, net: cashOut - this.buyIns };
+      g.s.career.net += result.net;
+    } else {
+      const order = [...this.finishOrder];
+      const winner = t.stacks.findIndex(s => s > 0);
+      if (winner >= 0 && !order.includes(winner)) order.push(winner);
+      const place = 6 - order.indexOf(0);
+      const prize = place <= 2 ? this.level.prizes[place - 1] : 0;
+      g.s.bankroll += prize;
+      g.s.career.tourneys++; if (prize) g.s.career.cashes++; if (place === 1) g.s.career.wins++;
+      g.s.career.net += prize - this.level.buyIn;
+      if (place <= 2 && g.s.ladder.unlocked === this.level.level) g.s.ladder.unlocked = Math.min(LADDER.length, this.level.level + 1);
+      g.s.ladder.history.push({ level: this.level.level, place, prize, at: Date.now() });
+      result = { place, prize, net: prize - this.level.buyIn, unlocked: g.s.ladder.unlocked };
+    }
+    for (const ap of this.aps) { ap.endSession(); g.saveAP(ap); }
+    g.s.sessionCount++; g.s.current = null; g.s.lastPlayedAt = Date.now();
+    g.save();
+    this.log?.event({ type: 'session_end', result });
+    return result;
+  }
+}

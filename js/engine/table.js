@@ -1,0 +1,248 @@
+// No-limit hold'em table. Knows nothing about AI.
+// Players implement: newHand(handId, seat, hole), decide(view) -> Decision,
+// observe(event) for PUBLIC events, showVoluntarily(view, reason) -> bool.
+// A player with `interactive = true` is asked through the generator instead
+// (playHand() yields {type:'decide'|'show', seat, view}; resume with .next(answer)).
+import { Deck, evaluate, category, CATEGORY, RNG, rank, suit } from './cards.js';
+
+export const STREETS = ['preflop', 'flop', 'turn', 'river'];
+
+export class Table {
+  constructor(players, opts = {}) {
+    this.players = players;
+    this.n = players.length;
+    this.sb = opts.sb ?? 1; this.bb = opts.bb ?? 2; this.ante = opts.ante ?? 0;
+    this.rng = opts.rng ?? new RNG();
+    this.stacks = opts.stacks ? opts.stacks.slice() : Array(this.n).fill(opts.startingStack ?? 200);
+    this.sevenDeuce = opts.sevenDeuce ?? { on: false, amount: 0 };
+    this.listeners = opts.listeners ?? [];
+    this.button = this.rng.int(this.n);
+    this.handId = opts.firstHandId ?? 0;
+    players.forEach((p, i) => { p.seat = i; });
+    this.names = Object.fromEntries(players.map((p, i) => [i, p.name]));
+  }
+
+  setBlinds(sb, bb, ante = 0) { this.sb = sb; this.bb = bb; this.ante = ante; }
+
+  emit(ev) {
+    this.history.push(ev);
+    for (const p of this.players) p.observe?.(ev);
+    for (const l of this.listeners) l(ev);
+  }
+  nextSeat(seat, pred) {
+    for (let k = 1; k <= this.n; k++) { const s = (seat + k) % this.n; if (pred(s)) return s; }
+    return null;
+  }
+  inHand() { const r = []; for (let i = 0; i < this.n; i++) if (!this.folded.has(i)) r.push(i); return r; }
+  canAct() { return this.inHand().filter(i => !this.allin.has(i)); }
+  orderFrom(first) { const r = []; for (let k = 0; k < this.n; k++) r.push((first + k) % this.n); return r; }
+
+  /** Play a hand with no interactive players (simulations). */
+  playHandSync() {
+    const g = this.playHand();
+    const r = g.next();
+    if (!r.done) throw new Error('interactive player present: drive playHand() instead');
+    return r.value;
+  }
+
+  *ask(seat, view) {
+    const p = this.players[seat];
+    if (p.interactive) return yield { type: 'decide', seat, view };
+    return p.decide(view);
+  }
+  *askShow(seat, view, reason) {
+    const p = this.players[seat];
+    if (p.interactive) return !!(yield { type: 'show', seat, view, reason });
+    return !!p.showVoluntarily?.(view, reason);
+  }
+
+  *playHand() {
+    const live = []; for (let i = 0; i < this.n; i++) if (this.stacks[i] > 0) live.push(i);
+    if (live.length < 2) return null;
+    const hid = ++this.handId;
+    this.button = this.nextSeat(this.button, s => this.stacks[s] > 0);
+    this.history = [];
+    const deck = new Deck(this.rng);
+    this.board = [];
+    this.folded = new Set(); for (let i = 0; i < this.n; i++) if (this.stacks[i] <= 0) this.folded.add(i);
+    this.allin = new Set(); this.revealed = new Set();
+    this.contrib = Array(this.n).fill(0); this.streetBet = Array(this.n).fill(0);
+    this.hole = {};
+    const startStacks = this.stacks.slice();
+    const sbSeat = live.length === 2 ? this.button : this.nextSeat(this.button, s => !this.folded.has(s));
+    const bbSeat = this.nextSeat(sbSeat, s => !this.folded.has(s));
+    this.sbSeat = sbSeat; this.bbSeat = bbSeat;
+    this.emit({ type: 'hand_start', hand: hid, button: this.button, sbSeat, bbSeat, sb: this.sb, bb: this.bb, ante: this.ante,
+      stacks: startStacks.slice(), names: { ...this.names } });
+    for (const s of live) { this.hole[s] = deck.deal(2); this.players[s].newHand?.(hid, s, this.hole[s]); }
+    if (this.ante > 0) for (const s of live) this.post(s, this.ante, 'ante', false);
+    this.post(sbSeat, this.sb, 'sb', true);
+    this.post(bbSeat, this.bb, 'bb', true);
+    // preflop position rank: 0 = first to act, 1 = big blind (acts last preflop)
+    const order = []; let s = bbSeat;
+    for (let k = 0; k < live.length; k++) { s = this.nextSeat(s, x => !this.folded.has(x)); order.push(s); }
+    this.posRank = {}; order.forEach((seat, i) => { this.posRank[seat] = i / Math.max(1, order.length - 1); });
+    let lastRaiser = null;
+    for (const street of STREETS) {
+      this.street = street;
+      if (street !== 'preflop') {
+        deck.deal(1);
+        this.board.push(...deck.deal(street === 'flop' ? 3 : 1));
+        this.streetBet = Array(this.n).fill(0);
+        this.emit({ type: 'board', hand: hid, street, board: this.board.slice(), pot: this.pot() });
+      }
+      if (this.inHand().length > 1 && this.canAct().length >= 1) {
+        const first = street === 'preflop' ? this.nextSeat(bbSeat, x => !this.folded.has(x)) : this.nextSeat(this.button, x => !this.folded.has(x));
+        const lr = yield* this.bettingRound(first, street);
+        if (lr !== null) lastRaiser = lr;
+      }
+      if (this.inHand().length === 1) break;
+      if (this.inHand().length > 1 && this.canAct().length <= 1 && this.revealed.size === 0 && street !== 'river') {
+        for (const x of this.inHand()) { this.revealed.add(x); this.emit({ type: 'reveal', hand: hid, street, seat: x, cards: this.hole[x].slice() }); }
+      }
+    }
+    const winners = yield* this.settle(lastRaiser);
+    this.applySevenDeuce(winners);
+    const net = {}; for (let i = 0; i < this.n; i++) net[i] = this.stacks[i] - startStacks[i];
+    this.emit({ type: 'hand_end', hand: hid, board: this.board.slice(), stacks: this.stacks.slice(), net });
+    for (let i = 0; i < this.n; i++) {
+      const line = this.players[i].tableTalk?.();
+      if (line) this.emit({ type: 'chat', hand: hid, seat: i, chat: line });
+    }
+    return hid;
+  }
+
+  pot() { return this.contrib.reduce((a, b) => a + b, 0); }
+
+  post(seat, amt, kind, toStreet) {
+    amt = Math.min(amt, this.stacks[seat]);
+    this.stacks[seat] -= amt; this.contrib[seat] += amt;
+    if (toStreet) this.streetBet[seat] += amt;
+    if (this.stacks[seat] === 0) this.allin.add(seat);
+    this.emit({ type: 'blind', hand: this.handId, street: 'preflop', seat, action: kind, amount: amt, to: this.streetBet[seat], pot: this.pot(), stack: this.stacks[seat] });
+  }
+
+  view(seat) {
+    const cur = Math.max(...this.streetBet);
+    const lastRaise = Math.max(this.bb, this.lastRaiseSize);
+    return {
+      hand: this.handId, seat, hole: this.hole[seat], board: this.board.slice(), street: this.street,
+      pot: this.pot(), toCall: Math.min(cur - this.streetBet[seat], this.stacks[seat]), currentBet: cur,
+      minRaiseTo: cur + lastRaise, maxTo: this.streetBet[seat] + this.stacks[seat], myStreetBet: this.streetBet[seat],
+      stacks: this.stacks.slice(), streetBets: this.streetBet.slice(), inHand: this.inHand(), canAct: this.canAct(),
+      button: this.button, bb: this.bb, sb: this.sb, names: this.names, history: this.history,
+      positionRank: this.posRank[seat] ?? 0.5, bbSeat: this.bbSeat, sbSeat: this.sbSeat,
+      contrib: this.contrib.slice(),
+    };
+  }
+
+  *bettingRound(first, street) {
+    this.lastRaiseSize = this.bb;
+    let pending = this.orderFrom(first).filter(s => this.canAct().includes(s));
+    let lastRaiser = null;
+    const ca = this.canAct();
+    if (ca.length === 1 && Math.max(...this.streetBet) <= this.streetBet[ca[0]]) return null;
+    while (pending.length) {
+      const seat = pending.shift();
+      if (this.folded.has(seat) || this.allin.has(seat)) continue;
+      if (this.inHand().length === 1) break;
+      const v = this.view(seat);
+      const d = yield* this.ask(seat, v);
+      const [kind, to] = this.legalize(seat, d, v);
+      let amount = 0, label = kind;
+      if (kind === 'fold') this.folded.add(seat);
+      else if (kind === 'call') amount = Math.min(v.currentBet - this.streetBet[seat], this.stacks[seat]);
+      else if (kind === 'raise') {
+        amount = to - this.streetBet[seat];
+        label = v.currentBet === 0 ? 'bet' : 'raise';
+        const rs = to - v.currentBet;
+        if (rs >= this.lastRaiseSize) this.lastRaiseSize = rs;
+        lastRaiser = seat;
+      }
+      if (amount) { this.stacks[seat] -= amount; this.contrib[seat] += amount; this.streetBet[seat] += amount; }
+      const wentAllin = this.stacks[seat] === 0 && kind !== 'fold';
+      if (wentAllin) this.allin.add(seat);
+      this.emit({ type: 'action', hand: this.handId, street, seat, action: label, amount, to: this.streetBet[seat],
+        pot: this.pot(), toCallBefore: v.toCall, potBefore: v.pot, allin: wentAllin, stack: this.stacks[seat],
+        think: d?.think ?? 1, line: d?.line ?? null, chat: d?.line?.text ?? null });
+      if (kind === 'raise') pending = this.orderFrom(seat).slice(1).filter(s => this.canAct().includes(s));
+    }
+    return lastRaiser;
+  }
+
+  legalize(seat, d, v) {
+    let kind = d?.kind ?? 'fold';
+    if (kind === 'check' && v.toCall > 0) kind = 'fold';
+    if (kind === 'fold' && v.toCall === 0) kind = 'check';
+    if (kind === 'call' && v.toCall === 0) kind = 'check';
+    if (kind === 'raise') {
+      const others = v.canAct.filter(s => s !== seat);
+      if (v.maxTo <= v.currentBet || others.length === 0) return [v.toCall > 0 ? 'call' : 'check', 0];
+      let to = Math.max(Math.round(d.to ?? 0), v.minRaiseTo);
+      to = Math.min(to, v.maxTo);
+      return ['raise', to];
+    }
+    return [kind, 0];
+  }
+
+  *settle(lastRaiser) {
+    const hid = this.handId;
+    const alive = this.inHand();
+    const won = {};
+    if (alive.length === 1) {
+      const w = alive[0], pot = this.pot();
+      this.stacks[w] += pot; won[w] = pot;
+      this.emit({ type: 'win', hand: hid, seat: w, amount: pot, uncontested: true });
+      const v = this.view(w);
+      if (yield* this.askShow(w, v, 'won_uncontested')) this.emit({ type: 'show', hand: hid, seat: w, cards: this.hole[w].slice(), voluntary: true });
+      return won;
+    }
+    const scores = {}; for (const s of alive) scores[s] = evaluate([...this.hole[s], ...this.board]);
+    const start = alive.includes(lastRaiser) ? lastRaiser : this.nextSeat(this.button, s => alive.includes(s));
+    const order = this.orderFrom(start).filter(s => alive.includes(s));
+    let best = -1;
+    for (const s of order) {
+      const show = () => this.emit({ type: 'showdown', hand: hid, seat: s, cards: this.hole[s].slice(), category: CATEGORY[category(scores[s])], score: scores[s] });
+      if (scores[s] >= best || this.allin.has(s) || this.revealed.has(s)) { best = Math.max(best, scores[s]); show(); }
+      else if (yield* this.askShow(s, this.view(s), 'lost_showdown')) show();
+      else this.emit({ type: 'muck', hand: hid, seat: s });
+    }
+    const levels = [...new Set(this.contrib.filter(x => x > 0))].sort((a, b) => a - b);
+    let prev = 0;
+    for (const lvl of levels) {
+      let pot = 0; for (let i = 0; i < this.n; i++) pot += Math.min(this.contrib[i], lvl) - Math.min(this.contrib[i], prev);
+      let eligible = alive.filter(s => this.contrib[s] >= lvl);
+      prev = lvl;
+      if (pot <= 0) continue;
+      if (!eligible.length) eligible = alive;
+      const top = Math.max(...eligible.map(s => scores[s]));
+      const ws = eligible.filter(s => scores[s] === top);
+      const share = Math.floor(pot / ws.length); let rem = pot - share * ws.length;
+      for (const w of ws) { const a = share + (rem-- > 0 ? 1 : 0); won[w] = (won[w] ?? 0) + a; }
+    }
+    for (const [w, amt] of Object.entries(won)) {
+      this.stacks[w] += amt;
+      this.emit({ type: 'win', hand: hid, seat: +w, amount: amt, uncontested: false, category: CATEGORY[category(scores[w])], cards: this.hole[w].slice() });
+    }
+    return won;
+  }
+
+  /** House rule: win a hand holding 7-2 offsuit and everyone dealt in pays you a bounty. */
+  applySevenDeuce(won) {
+    if (!this.sevenDeuce?.on || !this.sevenDeuce.amount) return;
+    for (const w of Object.keys(won).map(Number)) {
+      const h = this.hole[w];
+      const rs = h.map(rank).sort((a, b) => a - b);
+      if (rs[0] === 0 && rs[1] === 5 && suit(h[0]) !== suit(h[1])) {
+        const from = {}; let total = 0;
+        for (const s of Object.keys(this.hole).map(Number)) {
+          if (s === w) continue;
+          const pay = Math.min(this.sevenDeuce.amount, this.stacks[s]);
+          if (pay > 0) { this.stacks[s] -= pay; from[s] = pay; total += pay; }
+        }
+        this.stacks[w] += total;
+        this.emit({ type: 'bonus', hand: this.handId, seat: w, kind: 'seven_deuce', amount: total, from, cards: h.slice() });
+      }
+    }
+  }
+}
