@@ -9,7 +9,7 @@ import { sfx, unlockAudio, setSound } from './sound.js';
 const $ = id => document.getElementById(id);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const VERSION = 'v2.9.2';
+const VERSION = 'v2.9.3';
 const READ_LABEL = { bluffs_big: 'bluff with big bets', always_stabs: 'bet whenever checked to', folds_to_pressure: 'fold under pressure', calls_everything: 'call everything', raise_means_monster: 'only raise with monsters', big_means_strong: 'bet big when strong', snap_is_weak: 'act fast when weak', tight_player: 'only play premium hands' };
 
 const game = new Game();
@@ -655,6 +655,8 @@ function bindControls() {
   $('scrim').onclick = closeSheets;
 }
 function askShow(view, reason) {
+  // nothing worth showing: everyone folded before the flop, or the pot is tiny — just muck and move on
+  if (reason === 'won_uncontested' && (!view.board?.length || view.pot < 8 * view.bb)) { step(false); return; }
   $('showmuck').classList.remove('hidden');
   $('btn-show').textContent = reason === 'won_uncontested' ? 'Show my cards' : 'Show anyway';
 }
