@@ -303,6 +303,7 @@ async function animate(ev) {
     case 'hand_start': {
       ui.handId = ev.hand; log.startHand(ev.hand); log.event(ev);
       ui.startStacks = ev.stacks.slice();
+      $('you-label').className = 'you-label hidden';
       ui.potBase = 0; $('board').innerHTML = ''; $('pot-amt').textContent = fmt(0); $('table-msg').textContent = '';
       for (let s = 0; s < t.n; s++) { setStatus(s, ''); setBet(s, 0); seatEl(s).classList.remove('folded', 'winner-glow'); seatCards(s, null); }
       $('fx').innerHTML = '';
@@ -361,6 +362,7 @@ async function animate(ev) {
     case 'showdown':
       await collectBets(); $('pot-amt').textContent = fmt(t.pot());
       if (ev.seat !== 0) { seatCards(ev.seat, null); frontCards(ev.seat, ev.cards, ev.category); }
+      else { $('you-label').textContent = ev.category; $('you-label').classList.remove('hidden'); }
       addLog(`${ev.seat === 0 ? '<span class="me">You</span>' : esc(name(ev.seat))} ${ev.seat === 0 ? 'show' : 'shows'} ${cardsTxt(ev.cards)} — ${ev.category}`);
       await sleep(450 * spd());
       break;
@@ -377,7 +379,7 @@ async function animate(ev) {
     case 'win': {
       await collectBets();
       $('pot-amt').textContent = fmt(t.pot());
-      setStatus(ev.seat, `Wins ${fmt(ev.amount)}`, 'win'); seatEl(ev.seat).classList.add('winner-glow'); $('front-' + ev.seat)?.classList.add('winner');
+      setStatus(ev.seat, `Wins ${fmt(ev.amount)}`, 'win'); seatEl(ev.seat).classList.add('winner-glow'); $('front-' + ev.seat)?.classList.add('winner'); if (ev.seat === 0) $('you-label').classList.add('winner');
       await pushPot(ev.seat, ev.amount);
       addLog(`<b>${ev.seat === 0 ? 'You win' : esc(name(ev.seat)) + ' wins'} ${fmt(ev.amount)}</b>${ev.category ? ' with ' + ev.category : ''}`);
       break;
