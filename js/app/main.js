@@ -9,7 +9,7 @@ import { sfx, unlockAudio, setSound } from './sound.js';
 const $ = id => document.getElementById(id);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const VERSION = 'v2.5.0';
+const VERSION = 'v2.6.0';
 const READ_LABEL = { bluffs_big: 'bluff with big bets', always_stabs: 'bet whenever checked to', folds_to_pressure: 'fold under pressure', calls_everything: 'call everything', raise_means_monster: 'only raise with monsters', big_means_strong: 'bet big when strong', snap_is_weak: 'act fast when weak', tight_player: 'only play premium hands' };
 
 const game = new Game();
@@ -47,7 +47,7 @@ function renderLobby() {
     const best = game.s.ladder.history.filter(h => h.level === L.level).reduce((a, h) => Math.min(a, h.place), 9);
     const dots = Array.from({ length: 5 }, (_, i) => `<i class="${L.skill >= .22 + i * .15 ? 'on' : ''}"></i>`).join('');
     return `<button class="item ${open ? '' : 'locked'} ${L.level === un ? 'current' : ''}" data-level="${L.level}" ${ok ? '' : 'disabled'}>
-      <div class="rung">${L.level}</div>
+      <div class="rung" style="background:radial-gradient(circle at 50% 40%, ${VENUES[L.level - 1].felt}, #0008 140%);box-shadow:0 0 0 3px ${VENUES[L.level - 1].rail}, 0 0 0 4px #0006">${L.level}</div>
       <div class="grow"><div class="title">${esc(VENUES[L.level - 1].name)}</div>
         <div class="sub">Buy-in ${money(L.buyIn)} · 1st ${money(L.prizes[0])} · 2nd ${money(L.prizes[1])}</div>
         <div class="sub"><span class="dots">${dots}</span> ${skillName(L.skill)}${best < 9 ? ` · best finish: ${ordinal(best)}` : ''}</div></div>
@@ -56,7 +56,7 @@ function renderLobby() {
   // settings
   $('set-difficulty').value = S.difficulty; $('difficulty-label').textContent = difficultyName(S.difficulty);
   $('set-seven').checked = S.sevenDeuce; $('set-blinds').checked = S.risingBlinds; $('set-testing').checked = S.testing;
-  $('set-autodeal').checked = S.autoDeal; $('set-dealer').checked = !!S.showDealer; $('set-sound').checked = S.sound !== false; $('set-speed').value = S.speed; $('set-name').value = S.humanName;
+  $('set-autodeal').checked = S.autoDeal; $('set-large').checked = !!S.largeText; document.body.classList.toggle('large', !!S.largeText); $('set-dealer').checked = !!S.showDealer; $('set-sound').checked = S.sound !== false; $('set-speed').value = S.speed; $('set-name').value = S.humanName;
   const c = game.s.career;
   $('career').innerHTML = `Hands played: ${c.hands.toLocaleString()}<br>Net result: ${money(c.net)}<br>Tournaments: ${c.tourneys} (cashed ${c.cashes}, won ${c.wins})<br>Cookie-jar top-ups: ${game.s.infusions}<br>Players you know: ${game.s.roster.filter(r => r.relations?.[S.humanName]).length}`;
   log.count().then(n => { $('log-count').textContent = `${n} entries`; });
@@ -94,6 +94,7 @@ function bindLobby() {
   $('set-blinds').onchange = e => { S.risingBlinds = e.target.checked; game.save(); };
   $('set-testing').onchange = e => { S.testing = e.target.checked; game.save(); };
   $('set-dealer').onchange = e => { S.showDealer = e.target.checked; game.save(); };
+  $('set-large').onchange = e => { S.largeText = e.target.checked; document.body.classList.toggle('large', S.largeText); game.save(); };
   $('set-autodeal').onchange = e => { S.autoDeal = e.target.checked; game.save(); };
   $('set-sound').onchange = e => { S.sound = e.target.checked; setSound(S.sound); game.save(); if (S.sound) { unlockAudio(); sfx.chips(3); } };
   $('set-speed').oninput = e => { S.speed = +e.target.value; game.save(); };
@@ -328,6 +329,7 @@ async function animate(ev) {
   switch (ev.type) {
     case 'hand_start': {
       ui.handId = ev.hand; log.startHand(ev.hand); log.event(ev);
+      ui.cur = { id: ev.hand, names: { ...ev.names }, you: sit.table.hole[0]?.slice(), shown: {}, wins: [], board: [], start: ev.stacks.slice() };
       ui.startStacks = ev.stacks.slice();
       $('you-label').className = 'you-label hidden';
       ui.potBase = 0; $('board').innerHTML = ''; $('pot-amt').textContent = fmt(0); $('table-msg').textContent = '';
@@ -335,7 +337,7 @@ async function animate(ev) {
       $('fx').innerHTML = '';
       updateStacks(ev.stacks);
       setDealerButton(ev.button);
-      addLog(`<div class="hand-head">Hand #${ev.hand} · blinds ${fmt(ev.sb)}/${fmt(ev.bb)}</div>`);
+      addLog(`<div class="hand-head" data-hand="${ev.hand}">Hand #${ev.hand} · blinds ${fmt(ev.sb)}/${fmt(ev.bb)} <span class="muted small">— tap for summary</span></div>`);
       await sleep(150);
       for (let s = 1; s < t.n; s++) if (ev.stacks[s] > 0) { seatCards(s, [null, null], false); if (!ui.fast) { sfx.card(); await sleep(45); } }
       if (ev.stacks[0] > 0) { $('you-cards').innerHTML = t.hole[0].map(c => cardHTML(c, 'deal')).join(''); addLog(`<span class="me">You get ${cardsTxt(t.hole[0])}</span>`); }
@@ -381,6 +383,7 @@ async function animate(ev) {
       break;
     }
     case 'reveal':
+      ui.cur && (ui.cur.shown[ev.seat] = { cards: ev.cards });
       await collectBets();
       seatCards(ev.seat, ev.cards, true);
       addLog(`${esc(name(ev.seat))} shows ${cardsTxt(ev.cards)} (all-in)`);
@@ -388,6 +391,7 @@ async function animate(ev) {
       break;
     case 'showdown':
       await collectBets(); $('pot-amt').textContent = fmt(t.pot());
+      ui.cur && (ui.cur.shown[ev.seat] = { cards: ev.cards, cat: ev.category });
       if (ev.seat !== 0) { seatCards(ev.seat, null); frontCards(ev.seat, ev.cards, ev.category); }
       else { $('you-label').textContent = ev.category; $('you-label').classList.remove('hidden'); }
       addLog(`${ev.seat === 0 ? '<span class="me">You</span>' : esc(name(ev.seat))} ${ev.seat === 0 ? 'show' : 'shows'} ${cardsTxt(ev.cards)} — ${ev.category}`);
@@ -399,6 +403,7 @@ async function animate(ev) {
       await sleep(200 * spd());
       break;
     case 'show':
+      ui.cur && (ui.cur.shown[ev.seat] = { cards: ev.cards, cat: 'shown' });
       if (ev.seat) { seatCards(ev.seat, null); frontCards(ev.seat, ev.cards, 'shown'); }
       addLog(`${ev.seat === 0 ? 'You show' : esc(name(ev.seat)) + ' shows'} ${cardsTxt(ev.cards)}`);
       await sleep(500 * spd());
@@ -407,6 +412,7 @@ async function animate(ev) {
       await collectBets();
       $('pot-amt').textContent = fmt(t.pot());
       setStatus(ev.seat, `Wins ${fmt(ev.amount)}`, 'win'); seatEl(ev.seat).classList.add('winner-glow'); $('front-' + ev.seat)?.classList.add('winner'); if (ev.seat === 0) $('you-label').classList.add('winner');
+      ui.cur?.wins.push({ seat: ev.seat, amount: ev.amount, cat: ev.category });
       sfx.win(); await pushPot(ev.seat, ev.amount);
       addLog(`<b>${ev.seat === 0 ? 'You win' : esc(name(ev.seat)) + ' wins'} ${fmt(ev.amount)}</b>${ev.category ? ' with ' + ev.category : ''}`);
       break;
@@ -420,6 +426,7 @@ async function animate(ev) {
       break;
     }
     case 'hand_end':
+      if (ui.cur) { ui.cur.board = sit.table.board.slice(); ui.cur.end = ev.stacks.slice(); ui.hands.push(ui.cur); if (ui.hands.length > 40) ui.hands.shift(); ui.cur = null; }
       ui.handOver = true; ui.fast = false; $('ffwd').classList.add('hidden');
       updateStacks(ev.stacks);
       break;
@@ -557,6 +564,7 @@ function bindControls() {
     leaveTable();
   };
   $('btn-log').onclick = () => openSheet('sheet-log');
+  $('log').onclick = e => { const h = e.target.closest('[data-hand]'); if (h) showHandSummary(+h.dataset.hand); };
   document.querySelectorAll('.flag').forEach(b => b.onclick = () => openFlag(b.dataset.flag));
   $('flag-cancel').onclick = closeSheets;
   $('flag-save').onclick = () => {
@@ -630,6 +638,24 @@ function openSheet(id) {
   $('scrim').classList.remove('hidden'); $(id).classList.remove('hidden');
   if (!$(id).querySelector('.sheet-close')) { const b = document.createElement('button'); b.className = 'sheet-close'; b.textContent = 'Done'; b.onclick = closeSheets; $(id).prepend(b); } if (id === 'sheet-log') renderLog(); }
 function closeSheets() { $('scrim').classList.add('hidden'); document.querySelectorAll('.sheet').forEach(s => s.classList.add('hidden')); }
+function showHandSummary(id) {
+  const h = ui?.hands.find(x => x.id === id);
+  if (!h) { toast(ui?.cur?.id === id ? 'This hand is still being played.' : 'That hand is too old to summarize.'); return; }
+  const row = (seat) => {
+    const nm = seat === 0 ? 'You' : h.names[seat];
+    const cards = seat === 0 ? h.you : h.shown[seat]?.cards;
+    const net = (h.end?.[seat] ?? 0) - (h.start?.[seat] ?? 0);
+    const won = h.wins.filter(w => w.seat === seat).reduce((a, w) => a + w.amount, 0);
+    return `<div class="hs-row ${won ? 'won' : ''}"><span class="hs-name">${esc(nm)}</span><span class="hs-cards">${cards ? cards.map(c => cardHTML(c)).join('') : '<span class="muted small">mucked / folded</span>'}</span>
+      <span class="hs-res">${h.shown[seat]?.cat && h.shown[seat].cat !== 'shown' ? `<span class="muted small">${esc(h.shown[seat].cat)}</span><br>` : ''}${net ? (net > 0 ? '+' : '−') + fmt(Math.abs(net)) : ''}</span></div>`;
+  };
+  const seats = Object.keys(h.names).map(Number).filter(s => s === 0 || h.shown[s] || h.wins.some(w => w.seat === s) || (h.end?.[s] ?? 0) !== (h.start?.[s] ?? 0));
+  closeSheets();
+  modal(`<div class="eyebrow">Hand #${h.id}</div><h2 style="font-size:20px">${h.wins.length ? esc(h.wins.map(w => (w.seat === 0 ? 'You' : h.names[w.seat]) + ' won ' + fmt(w.amount)).join(', ')) : 'Hand summary'}</h2>
+    <div class="hs-board">${h.board.length ? h.board.map(c => cardHTML(c)).join('') : '<span class="muted small">No flop</span>'}</div>
+    <div class="hs">${seats.map(row).join('')}</div>
+    <button class="btn" data-act="flag">Flag this hand</button><button class="btn primary" data-act="ok">Close</button>`, { flag: () => { ui.handId = h.id; openFlag('note'); } });
+}
 function openFlag(kind) {
   closeSheets();
   const s = $('sheet-flag'); s.dataset.kind = kind;

@@ -414,8 +414,9 @@ export class AP {
     return {
       v: 2, char: this.char, offsets: this.offsets, learnLog: this.learnLog.slice(-30), luckTags: this.luckTags,
       skillDrift: this.skillDrift, sessions: this.sessions,
-      models: Object.fromEntries(Object.entries(this.models).map(([k, m]) => [k, m.toJSON()])),
-      relations: Object.fromEntries(Object.entries(this.relations).map(([k, r]) => [k, r.toJSON()])),
+      // keep what matters: you always, plus the opponents they know best (bounded storage)
+      models: Object.fromEntries(Object.entries(this.models).filter(([k, m]) => k === this.humanName || keepNames(this).has(k)).map(([k, m]) => [k, m.toJSON()])),
+      relations: Object.fromEntries(Object.entries(this.relations).filter(([k]) => k === this.humanName || keepNames(this).has(k)).map(([k, r]) => [k, r.toJSON()])),
       memory: this.memory.toJSON(), affect: this.affect.toJSON(), speaker: this.speaker.toJSON(),
     };
   }
@@ -429,5 +430,10 @@ export class AP {
   }
 }
 
+function keepNames(ap) {
+  if (ap._keep && ap._keepAt === ap.handNo) return ap._keep;
+  const ranked = Object.entries(ap.models).sort((a, b) => (b[1].handsSeen || 0) - (a[1].handsSeen || 0)).slice(0, 14).map(([k]) => k);
+  ap._keep = new Set(ranked); ap._keepAt = ap.handNo; return ap._keep;
+}
 const TIER_ORDER = { seven_deuce: 0, bad_beat: 1, got_bluffed: 1, show_bluff: 2, big_win: 2, bust: 2 };
 function TIER_OF(sit) { return sit.startsWith('adapt_') ? 0 : TIER_ORDER[sit] ?? 3; }

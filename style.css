@@ -47,7 +47,8 @@ input, textarea { font: inherit; }
 .item .badge { font-size: 11px; padding: 3px 7px; border-radius: 6px; background: var(--panel2); color: var(--muted); white-space: nowrap; }
 .item.locked { opacity: .45; }
 .item .rung { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; font-weight: 700; background: var(--panel2); flex: none; }
-.item.current .rung { background: var(--accent); color: #1a1408; }
+.item.current .rung { color: #fff; outline: 2px solid var(--accent); outline-offset: 4px; }
+.item .rung { color: #fff; text-shadow: 0 1px 3px #000; border-radius: 50% !important; }
 .dots { display: inline-flex; gap: 3px; vertical-align: middle; }
 .dots i { width: 6px; height: 6px; border-radius: 50%; background: #ffffff22; } .dots i.on { background: var(--accent); }
 .setting { margin: 14px 2px 18px; } .setting > label { display: block; font-weight: 600; margin-bottom: 8px; }
@@ -267,3 +268,18 @@ input[type=text], textarea { width: 100%; background: var(--panel2); border: 1px
 .st-face { width: 30px; height: 30px; border-radius: 50%; overflow: hidden; display: block; }
 .st-face img, .st-face svg { width: 100%; height: 100%; object-fit: cover; display: block; }
 .st-prize { font-variant-numeric: tabular-nums; color: #f1d48a; }
+
+.log .hand-head { cursor: pointer; }
+.hs-board { display: flex; gap: 4px; justify-content: center; margin: 8px 0 12px; }
+.hs { text-align: left; border-top: 1px solid var(--line); margin-bottom: 8px; }
+.hs-row { display: grid; grid-template-columns: 70px 1fr auto; align-items: center; gap: 8px; padding: 7px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+.hs-row.won .hs-name { color: #f1d48a; font-weight: 650; }
+.hs-cards { display: flex; gap: 3px; } .hs-cards .cardf { width: 30px; height: 42px; } .hs-cards .cardf .r { font-size: 13px; } .hs-cards .cardf .s { font-size: 9px; top: 15px; } .hs-cards .cardf .big { font-size: 17px; }
+.hs-board .cardf { width: 34px; height: 48px; } .hs-board .cardf .big { font-size: 20px; }
+.hs-res { text-align: right; font-variant-numeric: tabular-nums; font-size: 13px; }
+
+/* larger text option */
+body.large .seat .name { font-size: 14px; } body.large .seat .stack { font-size: 13.5px; } body.large .seat .type { font-size: 11px; }
+body.large .bet .amt, body.large .front-label { font-size: 13px; } body.large .pot { font-size: 16px; } body.large .blinds { font-size: 14px; }
+body.large .log { font-size: 15px; } body.large .bubble { font-size: 14px; max-width: 170px; } body.large .act { font-size: 17px; } body.large .act small { font-size: 14px; }
+body.large .hint, body.large .item .sub { font-size: 15px; } body.large .item .title { font-size: 18px; }
