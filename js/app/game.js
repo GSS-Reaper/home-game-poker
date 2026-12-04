@@ -147,10 +147,13 @@ export class Sitting {
     else { this.level = LADDER[cfg.level - 1]; target = this.level.skill; venueId = this.level.venue; }
     this.venueId = venueId;
     this.target = target;
-    game.rotate();
-    const recs = game.pickOpponents(target, 5);
+    const snap = cfg.resume || null;
+    if (snap) venueId = this.venueId = snap.venueId;
+    if (!snap) game.rotate();
+    const recs = snap ? snap.names.map(n => game.s.roster.find(r => r.char.name === n)).filter(Boolean) : game.pickOpponents(target, 5);
+    if (snap && recs.length !== 5) throw new Error('could not find the same players to resume');
     this.aps = recs.map(r => game.apFromRecord(r, this.director));
-    for (const ap of this.aps) ap.startSession(hoursSince);
+    if (!snap) for (const ap of this.aps) ap.startSession(hoursSince);
     this.human = { name: S.humanName, interactive: true };
     // seat order: human at seat 0, APs around
     const players = [this.human, ...this.aps];
@@ -158,24 +161,37 @@ export class Sitting {
     if (mode === 'cash') {
       stacks = players.map(() => cfg.stake.buyIn); sb = cfg.stake.sb; bb = cfg.stake.bb;
       sevenAmt = Math.max(1, Math.round(cfg.stake.buyIn * SEVEN_DEUCE_RATE));
-      game.s.bankroll -= cfg.stake.buyIn;
-      this.buyIns = cfg.stake.buyIn;
+      if (!snap) game.s.bankroll -= cfg.stake.buyIn;
+      this.buyIns = snap ? snap.buyIns : cfg.stake.buyIn;
     } else {
       stacks = players.map(() => TOURNEY_CHIPS); [sb, bb] = BLIND_LEVELS[0];
       sevenAmt = Math.max(1, Math.round(TOURNEY_CHIPS * SEVEN_DEUCE_RATE));
-      game.s.bankroll -= this.level.buyIn;
-      this.blindLevel = 0; this.finishOrder = []; // seats in order of elimination
+      if (!snap) game.s.bankroll -= this.level.buyIn;
+      this.blindLevel = snap ? snap.blindLevel : 0; this.finishOrder = snap ? snap.finishOrder.slice() : []; // seats in order of elimination
+      if (snap) [sb, bb] = BLIND_LEVELS[this.blindLevel];
     }
+    if (snap) stacks = snap.stacks.slice();
     this.table = new Table(players, { sb, bb, stacks, rng: new RNG(game.rng.int(2 ** 31)),
       sevenDeuce: { on: S.sevenDeuce, amount: sevenAmt }, firstHandId: game.s.career.hands });
     this.table.listeners.push(ev => { if (ev.type === 'hand_start') this.director.newHand(ev.hand); });
-    this.handsHere = 0;
+    this.handsHere = snap ? snap.handsHere : 0;
+    if (snap) { this.table.button = snap.button; if (snap.sb) this.table.setBlinds(snap.sb, snap.bb, 0); }
     this.greetings = [];
-    for (const ap of this.aps) { const g = ap.greet(0); if (g) this.greetings.push({ seat: ap.seat, text: g.text }); }
+    if (!snap) for (const ap of this.aps) { const g = ap.greet(0); if (g) this.greetings.push({ seat: ap.seat, text: g.text }); }
     this.greetings = this.greetings.slice(0, 2);
-    game.s.current = { mode, startedAt: Date.now(), humanStack: mode === 'cash' ? cfg.stake.buyIn : null, buyIn: mode === 'tourney' ? this.level.buyIn : null };
+    this.resumed = !!snap;
+    game.s.current = snap ? game.s.current : { mode, startedAt: Date.now(), humanStack: mode === 'cash' ? cfg.stake.buyIn : null, buyIn: mode === 'tourney' ? this.level.buyIn : null };
+    this.snapshot();
     game.save();
     log?.session({ mode, cfg: mode === 'cash' ? cfg.stake : this.level, opponents: this.aps.map(a => ({ name: a.name, type: a.char.archLabel, skill: +a.skill.toFixed(2) })), venue: venueId, settings: S });
+  }
+  /** saved after every hand so the game can pick up where it left off if the phone closes the app */
+  snapshot() {
+    const t = this.table;
+    if (!this.game.s.current) return;
+    this.game.s.current.snap = { mode: this.mode, stakeId: this.stake?.id ?? null, level: this.level?.level ?? null, names: this.aps.map(a => a.name),
+      stacks: t.stacks.slice(), button: t.button, sb: t.sb, bb: t.bb, blindLevel: this.blindLevel ?? 0, finishOrder: (this.finishOrder || []).slice(),
+      handsHere: this.handsHere, buyIns: this.buyIns ?? 0, venueId: this.venueId, at: Date.now() };
   }
   get humanSeat() { return 0; }
   get humanStack() { return this.table.stacks[0]; }
@@ -217,12 +233,13 @@ export class Sitting {
     for (const ap of this.aps) { this.game.saveAP(ap); this.game.s.lastSeen[ap.name] = Date.now(); }
     this.game.s.lastPlayedAt = Date.now();
     if (this.game.s.current && this.mode === 'cash') this.game.s.current.humanStack = t.stacks[0];
+    this.snapshot();
     this.game.save();
   }
   rebuyHuman() {
     if (this.mode !== 'cash' || !this.game.canAfford(this.stake.buyIn)) return false;
     this.game.s.bankroll -= this.stake.buyIn; this.buyIns += this.stake.buyIn;
-    this.table.stacks[0] += this.stake.buyIn; if (this.game.s.current) this.game.s.current.humanStack = this.table.stacks[0]; this.game.save(); return true;
+    this.table.stacks[0] += this.stake.buyIn; if (this.game.s.current) this.game.s.current.humanStack = this.table.stacks[0]; this.snapshot(); this.game.save(); return true;
   }
   /** tournament status */
   tourneyState() {

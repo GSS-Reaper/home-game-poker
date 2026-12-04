@@ -9,7 +9,7 @@ import { sfx, unlockAudio, setSound } from './sound.js';
 const $ = id => document.getElementById(id);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const VERSION = 'v2.6.0';
+const VERSION = 'v2.7.0';
 const READ_LABEL = { bluffs_big: 'bluff with big bets', always_stabs: 'bet whenever checked to', folds_to_pressure: 'fold under pressure', calls_everything: 'call everything', raise_means_monster: 'only raise with monsters', big_means_strong: 'bet big when strong', snap_is_weak: 'act fast when weak', tight_player: 'only play premium hands' };
 
 const game = new Game();
@@ -119,9 +119,17 @@ const FRONT_POS = [[50, 70], [27, 65], [30, 38], [46, 29], [69, 30], [67, 66]];
 const BET_POS = [[50, 79], [25, 66], [24, 37], [31, 27], [69, 27], [76, 66]];   // where each player's bet sits, clear of the board   // where shown cards sit, clear of the board
 const lerp = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
 
+function resumeSitting(snap) {
+  const cfg = snap.mode === 'cash' ? { stake: CASH_STAKES.find(x => x.id === snap.stakeId), resume: snap } : { level: snap.level, resume: snap };
+  startSitting(snap.mode, cfg);
+}
 function startSitting(mode, cfg) {
   try { sit = new Sitting(game, mode, cfg, log); }
-  catch (e) { console.error(e); toast('Could not start: ' + e.message); return; }
+  catch (e) {
+    console.error(e); toast('Could not start: ' + e.message);
+    if (cfg.resume) { if (mode === 'cash') game.s.bankroll += cfg.resume.stacks[0]; game.s.current = null; game.save(); renderLobby(); }
+    return;
+  }
   ui = { mode, potBase: 0, bets: {}, hands: [], logLines: [], handId: null, busy: false, leaveAfter: false, waiting: null, handOver: true, folded: new Set() };
   sit.table.listeners.push(ev => ui.queue.push(ev));
   ui.queue = [];
@@ -712,12 +720,22 @@ bindLobby(); bindControls(); renderLobby();
 setSound(game.settings.sound !== false);
 for (const evn of ['touchstart', 'pointerdown']) document.addEventListener(evn, unlockAudio, { once: true, passive: true });
 if (game.s.current) {
-  // an interrupted sitting (app closed mid-game): settle it fairly
-  const cur = game.s.current;
-  if (cur.mode === 'cash' && cur.humanStack != null) { game.s.bankroll += cur.humanStack; }
-  else if (cur.mode === 'tourney' && cur.buyIn) { game.s.bankroll += cur.buyIn; }
-  game.s.current = null; game.save(); renderLobby();
-  toast(cur.mode === 'cash' ? 'Your last game was interrupted; your chips went back into your bankroll.' : 'Your last tournament was interrupted; your buy-in was refunded.');
+  // the app was closed mid-game (iPhones do this to background apps): offer to pick up where you left off
+  const cur = game.s.current, snap = cur.snap;
+  const settle = () => {
+    if (cur.mode === 'cash') game.s.bankroll += (snap?.stacks?.[0] ?? cur.humanStack ?? 0);
+    else if (cur.buyIn && !(snap?.handsHere > 0)) game.s.bankroll += cur.buyIn;
+    game.s.current = null; game.save(); renderLobby();
+  };
+  if (snap && snap.names?.length === 5 && cur.mode === 'tourney' && snap.stacks[0] <= 0) artReady.then(() => resumeSitting(snap));   // you were already out: show the result
+  else if (snap && snap.names?.length === 5) {
+    const what = cur.mode === 'cash' ? `your ${esc(CASH_STAKES.find(x => x.id === snap.stakeId)?.label ?? '')} cash game (stack ${money(snap.stacks[0])})` : `your level ${snap.level} tournament (${chipsFmt(snap.stacks[0])} chips)`;
+    modal(`<h2>Welcome back</h2><p>You were in the middle of ${what}. Pick up where you left off?</p>
+      <button class="btn primary" data-act="resume">Resume</button><button class="btn" data-act="leave">${cur.mode === 'cash' ? 'Cash out' : 'Leave (forfeit)'}</button>`, {
+      resume: () => artReady.then(() => resumeSitting(snap)),
+      leave: () => { if (cur.mode === 'tourney') { game.s.current = null; game.save(); renderLobby(); } else settle(); },
+    });
+  } else { settle(); toast('Your last game was interrupted; your chips went back into your bankroll.'); }
 }
 window.addEventListener('error', e => { try { log.flag('bug', 'uncaught: ' + e.message, { src: e.filename, line: e.lineno }); } catch { } });
 // updates: a new version downloads in the background; it switches over as soon as you're not mid-game
