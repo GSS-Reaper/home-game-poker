@@ -157,7 +157,7 @@ function buildSeats() {
     const edge = x < 20 ? 'edge-left' : x > 80 ? 'edge-right' : '';
     return `<div class="seat ${edge}" id="seat-${i}" data-seat="${i}" style="left:${x}%;top:${y}%">
       <div class="status hidden"></div>
-      <div class="face">${i ? faceHTML(ap.name, ap.char.look, 50) : faceHTML('_you', youLook(), 50)}</div>
+      <div class="face">${i ? faceHTML(ap.name, ap.char.look, 50) : youFace()}</div>
       <div class="think"><i></i><i></i><i></i></div>
       <div class="cards mini ${x > 50 ? 'right' : 'left'}"></div>
       <div class="plate"><div class="name">${esc(p.name)}</div><div class="stack"></div>${ap && S.testing ? `<div class="type">${esc(ap.char.archLabel)}</div>` : ''}</div>
@@ -166,6 +166,11 @@ function buildSeats() {
   document.querySelectorAll('.seat').forEach(el => el.onclick = () => { const s = +el.dataset.seat; if (s > 0) openPlayer(s); });
   $('fx').innerHTML = '';
   updateStacks(sit.table.stacks);
+}
+function youFace() {
+  // you: a plain dark silhouette, no drawn face
+  return `<svg viewBox="0 0 100 100" width="50" height="50" aria-hidden="true"><defs><radialGradient id="yb" cx="50%" cy="30%" r="80%"><stop offset="0" stop-color="#3a2e24"/><stop offset="1" stop-color="#120d0a"/></radialGradient></defs>
+    <rect width="100" height="100" fill="url(#yb)"/><circle cx="50" cy="40" r="17" fill="#0b0908"/><path d="M14 104 C16 78 32 66 50 66 C68 66 84 78 86 104Z" fill="#0b0908"/></svg>`;
 }
 function youLook() { return { sex: 'm', age: 40, hair: 'short', hairColor: '#3b2a1e', skin: 1, shirt: '#e9c46a' }; }
 const seatEl = s => $('seat-' + s);
