@@ -4,11 +4,12 @@ import { Log } from './log.js';
 import { portrait, dealerPortrait } from './portrait.js';
 import { venueById, applyVenue, VENUES } from './venues.js';
 import { RANKS, rank, suit } from '../engine/cards.js';
+import { sfx, unlockAudio, setSound } from './sound.js';
 
 const $ = id => document.getElementById(id);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const VERSION = 'v2.2.0';
+const VERSION = 'v2.3.0';
 const READ_LABEL = { bluffs_big: 'bluff with big bets', always_stabs: 'bet whenever checked to', folds_to_pressure: 'fold under pressure', calls_everything: 'call everything', raise_means_monster: 'only raise with monsters', big_means_strong: 'bet big when strong', snap_is_weak: 'act fast when weak', tight_player: 'only play premium hands' };
 
 const game = new Game();
@@ -55,7 +56,7 @@ function renderLobby() {
   // settings
   $('set-difficulty').value = S.difficulty; $('difficulty-label').textContent = difficultyName(S.difficulty);
   $('set-seven').checked = S.sevenDeuce; $('set-blinds').checked = S.risingBlinds; $('set-testing').checked = S.testing;
-  $('set-autodeal').checked = S.autoDeal; $('set-speed').value = S.speed; $('set-name').value = S.humanName;
+  $('set-autodeal').checked = S.autoDeal; $('set-sound').checked = S.sound !== false; $('set-speed').value = S.speed; $('set-name').value = S.humanName;
   const c = game.s.career;
   $('career').innerHTML = `Hands played: ${c.hands.toLocaleString()}<br>Net result: ${money(c.net)}<br>Tournaments: ${c.tourneys} (cashed ${c.cashes}, won ${c.wins})<br>Cookie-jar top-ups: ${game.s.infusions}<br>Players you know: ${game.s.roster.filter(r => r.relations?.[S.humanName]).length}`;
   log.count().then(n => { $('log-count').textContent = `${n} entries`; });
@@ -78,6 +79,7 @@ function bindLobby() {
   $('set-blinds').onchange = e => { S.risingBlinds = e.target.checked; game.save(); };
   $('set-testing').onchange = e => { S.testing = e.target.checked; game.save(); };
   $('set-autodeal').onchange = e => { S.autoDeal = e.target.checked; game.save(); };
+  $('set-sound').onchange = e => { S.sound = e.target.checked; setSound(S.sound); game.save(); if (S.sound) { unlockAudio(); sfx.chips(3); } };
   $('set-speed').oninput = e => { S.speed = +e.target.value; game.save(); };
   $('set-name').onchange = e => { const v = e.target.value.trim().slice(0, 14); if (v && !game.s.roster.some(r => r.char.name === v)) { S.humanName = v; game.save(); } else e.target.value = S.humanName; };
   $('btn-export').onclick = async () => { const r = await log.exportFile({ state: game.s }); if (r === 'downloaded') toast('Log file saved to your downloads.'); };
@@ -110,7 +112,7 @@ function startSitting(mode, cfg) {
   applyVenue(document.documentElement, venue);
   $('venue-name').textContent = venue.name;
   const dl = ART.dealers?.length ? ART.dealers[VENUES.indexOf(venue) % ART.dealers.length] : ART.dealer;
-  $('dealer').innerHTML = dl ? `<img src="${esc(dl)}" alt="Dealer" style="width:100%;height:100%;object-fit:cover">` : dealerPortrait(46, venue);
+  $('dealer').innerHTML = dl ? `<img src="${esc(dl)}" alt="Dealer" style="width:100%;height:100%;object-fit:cover">` : dealerPortrait(118, venue);
   setRoomPhoto(venue);
   buildSeats();
   setBlindsLabel();
@@ -135,7 +137,7 @@ async function blindsBanner(n) {
   el.innerHTML = `<div class="banner-kicker">Level ${n.level + 1}</div><div class="banner-title">Blinds up</div><div class="banner-sub">${fmt(n.sb)} / ${fmt(n.bb)}</div>`;
   $('table-screen').appendChild(el);
   $('blinds').classList.add('pulse'); setTimeout(() => $('blinds').classList.remove('pulse'), 3000);
-  try { navigator.vibrate?.(60); } catch { }
+  sfx.alert();
   await sleep(2300); el.classList.add('out'); await sleep(450); el.remove();
 }
 function setBlindsLabel() {
@@ -159,7 +161,7 @@ function buildSeats() {
       <div class="status hidden"></div>
       <div class="face">${i ? faceHTML(ap.name, ap.char.look, 50) : youFace()}</div>
       <div class="think"><i></i><i></i><i></i></div>
-      <div class="cards mini ${x > 50 ? 'right' : 'left'}"></div>
+      <div class="cards mini ${i === 3 ? 'right' : i === 4 ? 'left' : x > 50 ? 'right' : 'left'}"></div>
       <div class="plate"><div class="name">${esc(p.name)}</div><div class="stack"></div>${ap && S.testing ? `<div class="type">${esc(ap.char.archLabel)}</div>` : ''}</div>
     </div>`;
   }).join('') + `<div class="btn-dealer" id="dbtn">D</div>`;
@@ -317,14 +319,14 @@ async function animate(ev) {
       setDealerButton(ev.button);
       addLog(`<div class="hand-head">Hand #${ev.hand} · blinds ${fmt(ev.sb)}/${fmt(ev.bb)}</div>`);
       await sleep(150);
-      for (let s = 1; s < t.n; s++) if (ev.stacks[s] > 0) seatCards(s, [null, null], false);
+      for (let s = 1; s < t.n; s++) if (ev.stacks[s] > 0) { seatCards(s, [null, null], false); if (!ui.fast) { sfx.card(); await sleep(45); } }
       if (ev.stacks[0] > 0) { $('you-cards').innerHTML = t.hole[0].map(c => cardHTML(c, 'deal')).join(''); addLog(`<span class="me">You get ${cardsTxt(t.hole[0])}</span>`); }
       else $('you-cards').innerHTML = '';
       await sleep(350 * spd());
       break;
     }
     case 'blind':
-      setBet(ev.seat, ev.to); updateStack(ev.seat, ev.stack);
+      setBet(ev.seat, ev.to); updateStack(ev.seat, ev.stack); sfx.chips(2);
       addLog(`${esc(name(ev.seat))} posts ${ev.action === 'ante' ? 'ante' : ev.action === 'sb' ? 'small blind' : 'big blind'} ${fmt(ev.amount)}`);
       await sleep(120 * spd());
       break;
@@ -342,6 +344,7 @@ async function animate(ev) {
       setStatus(s, ev.allin ? 'All-in' : label, ev.action === 'fold' ? 'fold' : ev.action === 'call' || ev.action === 'check' ? 'call' : 'raise');
       if (ev.action === 'fold') { seatEl(s).classList.add('folded'); seatCards(s, null); ui.folded.add(s); if (s === 0) { $('you-cards').querySelectorAll('.cardf').forEach(c => c.classList.add('dim')); $('ffwd').classList.remove('hidden'); } }
       if (ev.amount) setBet(s, ev.to);
+      if (!ui.fast) { if (ev.action === 'fold') sfx.fold(); else if (ev.action === 'check') sfx.check(); else sfx.chips(ev.allin ? 6 : ev.action === 'call' ? 3 : 4); }
       updateStack(s, ev.stack);
       if (ev.chat) { bubble(s, ev.chat); }
       const verb = { fold: 'folds', check: 'checks', call: `calls ${fmt(ev.amount)}`, bet: `bets ${fmt(ev.to)}`, raise: `raises to ${fmt(ev.to)}` }[ev.action];
@@ -354,7 +357,7 @@ async function animate(ev) {
       for (let s = 0; s < t.n; s++) if (!ui.folded.has(s)) setStatus(s, '');
       ui.potBase = ev.pot; $('pot-amt').textContent = fmt(ev.pot);
       const have = $('board').children.length;
-      for (let i = have; i < ev.board.length; i++) { $('board').insertAdjacentHTML('beforeend', cardHTML(ev.board[i], 'deal')); await sleep(140 * spd()); }
+      for (let i = have; i < ev.board.length; i++) { $('board').insertAdjacentHTML('beforeend', cardHTML(ev.board[i], 'deal')); if (!ui.fast) sfx.card(); await sleep(140 * spd()); }
       addLog(`<div class="street">${ev.street} · ${cardsTxt(ev.board)} · pot ${fmt(ev.pot)}</div>`);
       await sleep(350 * spd());
       break;
@@ -386,7 +389,7 @@ async function animate(ev) {
       await collectBets();
       $('pot-amt').textContent = fmt(t.pot());
       setStatus(ev.seat, `Wins ${fmt(ev.amount)}`, 'win'); seatEl(ev.seat).classList.add('winner-glow'); $('front-' + ev.seat)?.classList.add('winner'); if (ev.seat === 0) $('you-label').classList.add('winner');
-      await pushPot(ev.seat, ev.amount);
+      sfx.win(); await pushPot(ev.seat, ev.amount);
       addLog(`<b>${ev.seat === 0 ? 'You win' : esc(name(ev.seat)) + ' wins'} ${fmt(ev.amount)}</b>${ev.category ? ' with ' + ev.category : ''}`);
       break;
     }
@@ -433,7 +436,7 @@ function showBetween(on) {
   if (on) { hideControls(); $('btn-deal').textContent = ui.leaveAfter ? 'Leave table' : 'Deal next hand'; }
 }
 function showControls(view) {
-  curView = view; decideStart = performance.now();
+  curView = view; decideStart = performance.now(); sfx.turn();
   seatEl(0).classList.add('acting');
   showBetween(false);
   $('action-row').classList.remove('hidden'); $('bet-panel').classList.add('hidden');
@@ -650,6 +653,8 @@ function toast(text) { const t = $('toast'); t.textContent = text; t.classList.r
 
 // ======================================================================= boot
 bindLobby(); bindControls(); renderLobby();
+setSound(game.settings.sound !== false);
+for (const evn of ['touchstart', 'pointerdown']) document.addEventListener(evn, unlockAudio, { once: true, passive: true });
 if (game.s.current) {
   // an interrupted sitting (app closed mid-game): settle it fairly
   const cur = game.s.current;

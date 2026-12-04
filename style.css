@@ -104,7 +104,15 @@ input[type=text], textarea { width: 100%; background: var(--panel2); border: 1px
     inset 0 0 50px #000a; }
 .felt::before { content: ''; position: absolute; inset: -16px; border-radius: inherit; border: 1.5px dashed #0000004d; pointer-events: none; }
 .felt::after { content: ''; position: absolute; inset: 15% 10%; border-radius: 50%; border: 1.5px solid #ffffff12; }
-.dealer { position: absolute; top: -50px; left: 50%; transform: translateX(-50%); width: 46px; height: 46px; z-index: 1; border-radius: 50%; overflow: hidden; box-shadow: 0 0 0 2px #c9a45c99, 0 6px 14px #000a; }
+/* the dealer stands behind the table, part of the room: softly lit, fading into the dark, tucked behind the rail */
+.dealer { position: absolute; left: 50%; top: calc(15% - 78px); transform: translateX(-50%); width: 96px; height: 96px; z-index: 0; pointer-events: none;
+  -webkit-mask-image: radial-gradient(ellipse 52% 62% at 50% 45%, #000 50%, transparent 100%); mask-image: radial-gradient(ellipse 52% 62% at 50% 45%, #000 50%, transparent 100%);
+  filter: brightness(.82) saturate(.85) contrast(1.05); }
+.dealer img, .dealer svg { width: 100% !important; height: 100% !important; object-fit: cover; object-position: 50% 20%; display: block; }
+/* the dealer's chip tray, set into the rail */
+.tray { position: absolute; left: 50%; top: -12px; transform: translateX(-50%); width: 78px; height: 16px; border-radius: 4px; z-index: 2;
+  background: linear-gradient(#0000, #0006), repeating-linear-gradient(90deg, #b3262a 0 6px, #1f1f1f 6px 7px, #1f5fa8 7px 13px, #1f1f1f 13px 14px, #23804a 14px 20px, #1f1f1f 20px 21px, #e8e2d4 21px 27px, #1f1f1f 27px 28px);
+  box-shadow: 0 0 0 2px #2a1d12, 0 0 0 3px #c9a45c66, 0 3px 6px #000a; }
 .center { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; }
 .pot { color: #f7eedd; padding: 3px 12px; border-radius: 20px; font-weight: 700; font-size: 14px; font-variant-numeric: tabular-nums; min-height: 24px; background: #0004; letter-spacing: .02em; }
 .pot-label { opacity: .6; font-weight: 600; font-size: 11px; text-transform: uppercase; letter-spacing: .12em; margin-right: 2px; }

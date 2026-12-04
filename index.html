@@ -53,6 +53,7 @@
       <label class="toggle"><span>7-2 rule<small>Win with 7-2 offsuit and everyone pays you a bounty (1.25% of the buy-in each)</small></span><input type="checkbox" id="set-seven"></label>
       <label class="toggle"><span>Rising blinds in tournaments<small>Blinds go up every 10 hands</small></span><input type="checkbox" id="set-blinds"></label>
       <label class="toggle"><span>Testing mode<small>Show each player's type, and a "What they think of me" button</small></span><input type="checkbox" id="set-testing"></label>
+      <label class="toggle"><span>Sounds<small>Cards, chips and a soft chime when it's your turn</small></span><input type="checkbox" id="set-sound"></label>
       <label class="toggle"><span>Deal automatically<small>Off: tap "Deal next hand" between hands</small></span><input type="checkbox" id="set-autodeal"></label>
       <div class="setting">
         <label for="set-speed">Opponents' thinking speed</label>
@@ -88,8 +89,9 @@
       <button class="icon-btn" id="btn-log" aria-label="Hand log and flags">Log ⚑</button>
     </header>
     <div class="felt-wrap">
+      <div class="dealer" id="dealer"></div>
       <div class="felt" id="felt">
-        <div class="dealer" id="dealer"></div>
+        <div class="tray" aria-hidden="true"></div>
         <div class="center">
           <div class="pot" id="pot"><span class="pot-label">Pot</span> <span id="pot-amt">0</span></div>
           <div class="board" id="board"></div>
