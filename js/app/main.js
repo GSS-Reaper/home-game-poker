@@ -8,7 +8,7 @@ import { RANKS, rank, suit } from '../engine/cards.js';
 const $ = id => document.getElementById(id);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const VERSION = 'v2.0.0';
+const VERSION = 'v2.0.1';
 const READ_LABEL = { bluffs_big: 'bluff with big bets', always_stabs: 'bet whenever checked to', folds_to_pressure: 'fold under pressure', calls_everything: 'call everything', raise_means_monster: 'only raise with monsters', big_means_strong: 'bet big when strong', snap_is_weak: 'act fast when weak', tight_player: 'only play premium hands' };
 
 const game = new Game();
@@ -91,6 +91,7 @@ function confirmTourney(level) {
 // ======================================================================= table setup
 const SEAT_POS = [[50, 89], [11, 70], [11, 37], [24, 14], [76, 14], [89, 54]];   // % of the felt area
 const CENTER = [50, 47];
+const FRONT_POS = [[50, 70], [28, 63], [28, 31], [33, 27], [67, 27], [72, 64]];   // where shown cards sit, clear of the board
 const lerp = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
 
 function startSitting(mode, cfg) {
@@ -174,7 +175,17 @@ function cardHTML(c, extra = '') {
   const r = RANKS[rank(c)], s = '♣♦♥♠'[suit(c)];
   return `<div class="cardf ${suit(c) === 1 || suit(c) === 2 ? 'red' : ''} ${extra}"><span class="r">${r === 'T' ? '10' : r}</span><span class="s">${s}</span></div>`;
 }
+function frontCards(s, cards, label = '') {
+  let el = $('front-' + s);
+  if (!cards) { el?.remove(); return; }
+  if (!el) { el = document.createElement('div'); el.className = 'front'; el.id = 'front-' + s; $('fx').appendChild(el); }
+  const [x, y] = FRONT_POS[s];
+  el.style.left = x + '%'; el.style.top = y + '%';
+  el.innerHTML = `<div class="front-cards">${cards.map(c => cardHTML(c, 'deal')).join('')}</div>${label ? `<div class="front-label">${esc(label)}</div>` : ''}`;
+}
 function seatCards(s, cards, show) {
+  if (show && cards && s !== 0) { frontCards(s, cards); const el = seatEl(s)?.querySelector('.cards'); if (el) el.innerHTML = ''; return; }
+  if (!cards) frontCards(s, null);
   const el = seatEl(s)?.querySelector('.cards'); if (!el) return;
   if (s === 0) { el.innerHTML = ''; return; }
   el.innerHTML = cards ? cards.map(c => cardHTML(show ? c : null)).join('') : '';
@@ -223,7 +234,7 @@ async function pushPot(winner, amount) {
   await sleep(600);
   el.style.opacity = '0'; setTimeout(() => el.remove(), 400);
 }
-function spd() { return Math.max(.4, game.settings.speed); }
+function spd() { return ui?.fast ? .05 : Math.max(.4, game.settings.speed); }
 function setDealerButton(btnSeat) {
   const d = $('dbtn'); if (!d) return;
   const [x, y] = lerp(SEAT_POS[btnSeat], CENTER, btnSeat === 0 ? .2 : .22);
@@ -241,7 +252,7 @@ function nextHand() {
   const notes = sit.prepareHand();
   for (const n of notes) { addLog(esc(n.text)); if (n.seat > 0) bubble(n.seat, n.text.includes('re-buy') ? 'Rebuy!' : 'Topping up.'); else toast(n.text); }
   setBlindsLabel();
-  ui.handOver = false; ui.folded = new Set();
+  ui.handOver = false; ui.folded = new Set(); ui.fast = false; $('ffwd').classList.add('hidden');
   ui.gen = sit.table.playHand();
   ui.busy = true;
   step(undefined);
@@ -292,14 +303,14 @@ async function animate(ev) {
       if (s !== 0) {
         seatEl(s).classList.add('acting', 'thinking');
         const think = Math.min(6, ev.think ?? 1) * 1000 * .75 * game.settings.speed;
-        await sleep(Math.max(250, think));
+        await sleep(ui.fast ? 30 : Math.max(250, think));
         seatEl(s).classList.remove('thinking', 'acting');
         const ap = sit.aps[s - 1]; const tr = ap.trace[ap.trace.length - 1];
         if (tr) log.decision(ap.name, tr);
       }
       const label = ev.action === 'fold' ? 'Fold' : ev.action === 'check' ? 'Check' : ev.action === 'call' ? `Call` : ev.action === 'bet' ? `Bet ${fmt(ev.to)}` : `Raise ${fmt(ev.to)}`;
       setStatus(s, ev.allin ? 'All-in' : label, ev.action === 'fold' ? 'fold' : ev.action === 'call' || ev.action === 'check' ? 'call' : 'raise');
-      if (ev.action === 'fold') { seatEl(s).classList.add('folded'); seatCards(s, null); ui.folded.add(s); if (s === 0) $('you-cards').querySelectorAll('.cardf').forEach(c => c.classList.add('dim')); }
+      if (ev.action === 'fold') { seatEl(s).classList.add('folded'); seatCards(s, null); ui.folded.add(s); if (s === 0) { $('you-cards').querySelectorAll('.cardf').forEach(c => c.classList.add('dim')); $('ffwd').classList.remove('hidden'); } }
       if (ev.amount) setBet(s, ev.to);
       updateStack(s, ev.stack);
       if (ev.chat) { bubble(s, ev.chat); }
@@ -319,13 +330,14 @@ async function animate(ev) {
       break;
     }
     case 'reveal':
+      await collectBets();
       seatCards(ev.seat, ev.cards, true);
       addLog(`${esc(name(ev.seat))} shows ${cardsTxt(ev.cards)} (all-in)`);
       await sleep(300 * spd());
       break;
     case 'showdown':
       await collectBets(); $('pot-amt').textContent = fmt(t.pot());
-      seatCards(ev.seat, ev.cards, true);
+      if (ev.seat !== 0) { seatCards(ev.seat, null); frontCards(ev.seat, ev.cards, ev.category); }
       addLog(`${ev.seat === 0 ? '<span class="me">You</span>' : esc(name(ev.seat))} ${ev.seat === 0 ? 'show' : 'shows'} ${cardsTxt(ev.cards)} — ${ev.category}`);
       await sleep(450 * spd());
       break;
@@ -335,14 +347,14 @@ async function animate(ev) {
       await sleep(200 * spd());
       break;
     case 'show':
-      if (ev.seat) seatCards(ev.seat, ev.cards, true);
+      if (ev.seat) { seatCards(ev.seat, null); frontCards(ev.seat, ev.cards, 'shown'); }
       addLog(`${ev.seat === 0 ? 'You show' : esc(name(ev.seat)) + ' shows'} ${cardsTxt(ev.cards)}`);
       await sleep(500 * spd());
       break;
     case 'win': {
       await collectBets();
       $('pot-amt').textContent = fmt(t.pot());
-      setStatus(ev.seat, `Wins ${fmt(ev.amount)}`, 'win'); seatEl(ev.seat).classList.add('winner-glow');
+      setStatus(ev.seat, `Wins ${fmt(ev.amount)}`, 'win'); seatEl(ev.seat).classList.add('winner-glow'); $('front-' + ev.seat)?.classList.add('winner');
       await pushPot(ev.seat, ev.amount);
       addLog(`<b>${ev.seat === 0 ? 'You win' : esc(name(ev.seat)) + ' wins'} ${fmt(ev.amount)}</b>${ev.category ? ' with ' + ev.category : ''}`);
       $('table-msg').textContent = `${ev.seat === 0 ? 'You win' : name(ev.seat) + ' wins'} ${fmt(ev.amount)}${ev.category ? ' — ' + ev.category : ''}`;
@@ -357,7 +369,7 @@ async function animate(ev) {
       break;
     }
     case 'hand_end':
-      ui.handOver = true;
+      ui.handOver = true; ui.fast = false; $('ffwd').classList.add('hidden');
       updateStacks(ev.stacks);
       break;
     case 'chat':
@@ -465,6 +477,7 @@ function typedAmount() {
   return sit.mode === 'cash' ? Math.round(raw * 100) : Math.round(raw);
 }
 function bindControls() {
+  $('ffwd').onclick = () => { ui.fast = true; $('ffwd').classList.add('hidden'); };
   $('btn-fold').onclick = () => {
     if (curView && curView.toCall === 0) { toast('No bet to you — checking instead.'); return act('check'); }
     act('fold');

@@ -187,3 +187,14 @@ input[type=text], textarea { width: 100%; background: var(--panel2); border: 1px
 @media (min-width: 700px) { #table-screen .felt-wrap, .you-area { max-width: 640px; margin-left: auto; margin-right: auto; width: 100%; } #lobby { max-width: 640px; margin: 0 auto; } }
 @media (max-height: 700px) { .you-cards { height: 64px; } .you-cards .cardf { width: 46px; height: 64px; } .act { height: 52px; } }
 .sheet-close { position: sticky; top: 0; float: right; margin: 2px -4px 0 0; background: var(--panel2); border: 1px solid var(--line); border-radius: 10px; padding: 6px 12px; font-weight: 600; z-index: 2; }
+
+/* revealed cards sit on the felt in front of the player, above everything else */
+.front { position: absolute; transform: translate(-50%, -50%); z-index: 9; display: flex; flex-direction: column; align-items: center; gap: 3px; pointer-events: none; }
+.front-cards { display: flex; gap: 3px; }
+.front .cardf { width: 36px; height: 50px; border-radius: 5px; } .front .cardf .r { font-size: 17px; } .front .cardf .s { font-size: 15px; }
+.front-label { font-size: 10.5px; font-weight: 700; color: #fff; background: #000b; padding: 1px 7px; border-radius: 7px; white-space: nowrap; text-transform: capitalize; }
+.front.winner .cardf { box-shadow: 0 0 0 2px var(--good), 0 2px 10px #0008; } .front.winner .front-label { background: var(--good); color: #062; }
+/* face-down cards: never under the name plate */
+.seat .cards { z-index: 4; top: -6px; }
+.seat .bubble { z-index: 5; }
+.ffwd { display: block; margin: 0 auto 8px; background: #0006; color: #fffc; border: 1px solid #ffffff22; border-radius: 16px; padding: 7px 14px; font-size: 13px; font-weight: 600; }
