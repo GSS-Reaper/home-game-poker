@@ -2,7 +2,7 @@
 // tournament ladder, and running a table (cash game or tournament). Saved in localStorage.
 import { Table } from '../engine/table.js';
 import { RNG } from '../engine/cards.js';
-import { defaultRoster, newcomer, pickTable, makeCharacter, ARCHETYPES } from '../ap/cast.js';
+import { defaultRoster, newcomer, pickTable, makeCharacter, ARCHETYPES, EXTRAS } from '../ap/cast.js';
 import { AP } from '../ap/player.js';
 import { Director } from '../ap/expression.js';
 import { VENUES, venueForBankroll } from './venues.js';
@@ -57,6 +57,10 @@ export class Game {
         roster: roster.map(c => ({ char: c })), lastSeen: {}, sessionCount: 0, lastPlayedAt: null, career: { hands: 0, net: 0, tourneys: 0, cashes: 0, wins: 0 }, current: null };
     }
     s.settings = { ...DEFAULT_SETTINGS, ...s.settings };
+    // retire early random newcomers that have no matching face (only if you've barely met them)
+    const known = new Set([...EXTRAS.map(e => e.name), 'Dot', 'Gus', 'Priya', 'Marty', 'Lena', 'Ray', 'Sol', 'Tomás', 'Bev', 'Hank', 'Keisha', 'Walt', 'Mei', 'Duke', 'Rosa', 'Eli']);
+    s.roster = s.roster.filter(r => known.has(r.char.name) || (r.relations?.[s.settings.humanName]?.sessions ?? 0) >= 2);
+    for (const r of s.roster) { const ex = EXTRAS.find(e => e.name === r.char.name); if (ex) r.char.look = { ...ex.look }; }
     this.s = s;
     this.save();
   }

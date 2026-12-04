@@ -8,13 +8,13 @@ import { RANKS, rank, suit } from '../engine/cards.js';
 const $ = id => document.getElementById(id);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const VERSION = 'v2.1.1';
+const VERSION = 'v2.2.0';
 const READ_LABEL = { bluffs_big: 'bluff with big bets', always_stabs: 'bet whenever checked to', folds_to_pressure: 'fold under pressure', calls_everything: 'call everything', raise_means_monster: 'only raise with monsters', big_means_strong: 'bet big when strong', snap_is_weak: 'act fast when weak', tight_player: 'only play premium hands' };
 
 const game = new Game();
 // optional painted artwork: images/art.json lists what exists, e.g. {"portraits":{"Dot":"images/portraits/dot.jpg"},"rooms":{"kitchen":"..."},"dealer":"..."}
 let ART = { portraits: {}, rooms: {}, dealer: null };
-fetch('images/art.json').then(r => r.ok ? r.json() : null).then(j => { if (j) ART = { portraits: {}, rooms: {}, ...j }; }).catch(() => {});
+const artReady = fetch('images/art.json').then(r => r.ok ? r.json() : null).then(j => { if (j) ART = { portraits: {}, rooms: {}, ...j }; }).catch(() => {});
 function faceHTML(nameKey, look, size) { const src = ART.portraits[nameKey]; return src ? `<img src="${esc(src)}" alt="">` : portrait(look, size, { bg: '#2a221c' }); }
 function setRoomPhoto(venue) { const el = $('room-photo'); const src = ART.rooms[venue.id]; if (src) { el.style.backgroundImage = `url("${src}")`; el.classList.add('on'); } else el.classList.remove('on'); }
 const log = new Log();
@@ -109,7 +109,8 @@ function startSitting(mode, cfg) {
   const venue = venueById(sit.venueId);
   applyVenue(document.documentElement, venue);
   $('venue-name').textContent = venue.name;
-  $('dealer').innerHTML = ART.dealer ? `<img src="${esc(ART.dealer)}" alt="Dealer" style="width:100%;height:100%;object-fit:cover">` : dealerPortrait(46, venue);
+  const dl = ART.dealers?.length ? ART.dealers[VENUES.indexOf(venue) % ART.dealers.length] : ART.dealer;
+  $('dealer').innerHTML = dl ? `<img src="${esc(dl)}" alt="Dealer" style="width:100%;height:100%;object-fit:cover">` : dealerPortrait(46, venue);
   setRoomPhoto(venue);
   buildSeats();
   setBlindsLabel();
@@ -582,6 +583,7 @@ function finishTourney() {
 }
 function backToLobby() {
   sit = null;
+  if (updatePending) { location.reload(); return; }
   $('table-screen').classList.add('hidden'); $('lobby').classList.remove('hidden');
   renderLobby();
 }
@@ -652,4 +654,14 @@ if (game.s.current) {
   toast(cur.mode === 'cash' ? 'Your last game was interrupted; your chips went back into your bankroll.' : 'Your last tournament was interrupted; your buy-in was refunded.');
 }
 window.addEventListener('error', e => { try { log.flag('bug', 'uncaught: ' + e.message, { src: e.filename, line: e.lineno }); } catch { } });
-if ('serviceWorker' in navigator && location.protocol === 'https:' && !window.claude) navigator.serviceWorker.register('sw.js').catch(() => {});
+// updates: a new version downloads in the background; it switches over as soon as you're not mid-game
+let updatePending = false;
+if ('serviceWorker' in navigator && location.protocol === 'https:' && !window.claude) {
+  const hadController = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.register('sw.js').then(r => r.update()).catch(() => {});
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController) return;
+    if (!sit) location.reload(); else { updatePending = true; toast('A new version is ready. It will load when you leave the table.'); }
+  });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') navigator.serviceWorker.getRegistration().then(r => r?.update()).catch(() => {}); });
+}

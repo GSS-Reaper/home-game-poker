@@ -1,1 +1,44 @@
-{"portraits":{},"rooms":{},"dealer":null}
+{
+ "portraits": {
+  "Dot": "images/portraits/dot.jpg",
+  "Gus": "images/portraits/gus.jpg",
+  "Priya": "images/portraits/priya.jpg",
+  "Marty": "images/portraits/marty.jpg",
+  "Lena": "images/portraits/lena.jpg",
+  "Ray": "images/portraits/ray.jpg",
+  "Sol": "images/portraits/sol.jpg",
+  "Tomás": "images/portraits/tomas.jpg",
+  "Bev": "images/portraits/bev.jpg",
+  "Hank": "images/portraits/hank.jpg",
+  "Keisha": "images/portraits/keisha.jpg",
+  "Walt": "images/portraits/walt.jpg",
+  "Mei": "images/portraits/mei.jpg",
+  "Duke": "images/portraits/duke.jpg",
+  "Rosa": "images/portraits/rosa.jpg",
+  "Eli": "images/portraits/eli.jpg",
+  "Ana": "images/portraits/ana.jpg",
+  "June": "images/portraits/june.jpg",
+  "Nadia": "images/portraits/nadia.jpg",
+  "Grace": "images/portraits/grace.jpg",
+  "Tess": "images/portraits/tess.jpg",
+  "Ivy": "images/portraits/ivy.jpg",
+  "Fran": "images/portraits/fran.jpg",
+  "Dee": "images/portraits/dee.jpg",
+  "Frank": "images/portraits/frank.jpg",
+  "Omar": "images/portraits/omar.jpg",
+  "Nate": "images/portraits/nate.jpg",
+  "Vic": "images/portraits/vic.jpg",
+  "Arjun": "images/portraits/arjun.jpg",
+  "Theo": "images/portraits/theo.jpg",
+  "Kofi": "images/portraits/kofi.jpg",
+  "Sal": "images/portraits/sal.jpg",
+  "Carla": "images/portraits/carla.jpg",
+  "Maya": "images/portraits/maya.jpg",
+  "Lucy": "images/portraits/lucy.jpg"
+ },
+ "rooms": {},
+ "dealers": [
+  "images/portraits/dealerm.jpg",
+  "images/portraits/dealerf.jpg"
+ ]
+}

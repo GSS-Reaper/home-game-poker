@@ -84,6 +84,9 @@ export const EXTRAS = [
   { name: 'Arjun', look: { age: 33, sex: 'm', hair: 'short', hairColor: '#0e0a08', skin: 4, glasses: true, shirt: '#4a4f5a' }, desc: 'neat hair, wire glasses, quarter-zip pullover' },
   { name: 'Theo', look: { age: 44, sex: 'm', hair: 'curly', hairColor: '#3a2618', skin: 2, shirt: '#8a5a3a' }, desc: 'curly brown hair, easy grin, corduroy jacket' },
   { name: 'Kofi', look: { age: 61, sex: 'm', hair: 'buzz', hairColor: '#cfcfcf', skin: 5, beard: true, shirt: '#2a3f5a' }, desc: 'gray stubble beard, calm eyes, navy sweater' },
+  { name: 'Carla', look: { age: 44, sex: 'f', hair: 'long', hairColor: '#1a100a', skin: 2, shirt: '#8a3a1e' }, desc: 'long dark hair, patterned silk blouse, knowing smile' },
+  { name: 'Maya', look: { age: 36, sex: 'f', hair: 'long', hairColor: '#2a1a12', skin: 2, shirt: '#3d6b8c' }, desc: 'long wavy dark hair, denim jacket, hoop earrings' },
+  { name: 'Lucy', look: { age: 42, sex: 'f', hair: 'long', hairColor: '#3a2214', skin: 1, shirt: '#3d5a8c' }, desc: 'big warm smile, wavy brown hair, denim jacket' },
   { name: 'Sal', look: { age: 70, sex: 'm', hair: 'bald', hairColor: '#bdbdbd', skin: 1, shirt: '#7a2a2a', hat: 'fedora' }, desc: 'old-timer, fedora, cigar in pocket, maroon vest' },
 ];
 const NEW_NAMES = { f: EXTRAS.filter(e => e.look.sex === 'f').map(e => e.name), m: EXTRAS.filter(e => e.look.sex === 'm').map(e => e.name) };
