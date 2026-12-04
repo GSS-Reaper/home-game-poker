@@ -303,3 +303,11 @@ body.large .hint, body.large .item .sub { font-size: 15px; } body.large .item .t
 .qb.confirm { background: #3a2a12; border-color: #f1d48a; box-shadow: 0 0 0 1.5px #f1d48a; color: #fff; }
 body.large .qb { font-size: 15px; height: 44px; } body.large .qb small { font-size: 13px; }
 .act.raise.armed { box-shadow: 0 0 0 2px #f1d48a, 0 4px 12px #0008; }
+
+.slider-wrap { position: relative; flex: 1; }
+.slider-wrap input { width: 100%; }
+.bet-bubble { position: absolute; bottom: calc(100% + 6px); transform: translateX(-50%); background: #f1d48a; color: #1a1408; font-weight: 800; font-size: 16px; padding: 4px 10px 3px; border-radius: 10px; text-align: center; line-height: 1.05; white-space: nowrap; box-shadow: 0 4px 12px #000a; pointer-events: none; font-variant-numeric: tabular-nums; }
+.bet-bubble small { display: block; font-size: 10.5px; font-weight: 700; opacity: .75; }
+.bet-bubble:empty { display: none; }
+.bet-bubble::after { content: ''; position: absolute; top: 100%; left: 50%; margin-left: -6px; border: 6px solid transparent; border-top-color: #f1d48a; }
+.slider-row { margin-top: 44px !important; }

@@ -9,7 +9,7 @@ import { sfx, unlockAudio, setSound } from './sound.js';
 const $ = id => document.getElementById(id);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const VERSION = 'v2.9.1';
+const VERSION = 'v2.9.2';
 const READ_LABEL = { bluffs_big: 'bluff with big bets', always_stabs: 'bet whenever checked to', folds_to_pressure: 'fold under pressure', calls_everything: 'call everything', raise_means_monster: 'only raise with monsters', big_means_strong: 'bet big when strong', snap_is_weak: 'act fast when weak', tight_player: 'only play premium hands' };
 
 const game = new Game();
@@ -593,7 +593,14 @@ function openBetPanel() {
 function nice(x) { const u = sit.mode === 'cash' ? (sit.table.bb >= 100 ? sit.table.sb / 2 : 5) : 5; return Math.round(x / Math.max(1, u)) * Math.max(1, u); }
 function niceStep(x) { if (x <= 1) return 1; const p = Math.pow(10, Math.floor(Math.log10(x))); const m = x / p; return (m < 1.5 ? 1 : m < 3.5 ? 2 : m < 7.5 ? 5 : 10) * p; }
 function syncBet() {
-  const to = sliderValues[+$('bet-slider').value];
+  const sl = $('bet-slider'), to = sliderValues[+sl.value];
+  // a bubble above the slider thumb shows the amount (your finger covers the box below)
+  const v = curView, frac = +sl.max ? +sl.value / +sl.max : 0;
+  const potNow = v ? v.pot + v.toCall : 0;
+  const ratio = v && potNow ? (to - v.myStreetBet - v.toCall) / potNow : 0;
+  const bb = $('bet-bubble');
+  bb.innerHTML = `${v && to >= v.maxTo ? 'All-in' : fmt(to)}<small>${v && to >= v.maxTo ? fmt(to) : v && v.street === 'preflop' ? +(to / v.bb).toFixed(1) + ' BB' : ratio > 0 ? (ratio < .97 || ratio > 1.03 ? ratio.toFixed(ratio < 1 ? 2 : 1).replace(/^0/, '') + '× pot' : 'pot') : ''}</small>`;
+  bb.style.left = `calc(${frac * 100}% + ${(0.5 - frac) * 28}px)`;
   $('bet-input').value = sit.mode === 'cash' ? (to / 100).toFixed(to % 100 ? 2 : 0) : String(to);
   updateGoLabel(to);
 }
