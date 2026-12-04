@@ -9,7 +9,7 @@ import { sfx, unlockAudio, setSound } from './sound.js';
 const $ = id => document.getElementById(id);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const VERSION = 'v2.7.0';
+const VERSION = 'v2.8.0';
 const READ_LABEL = { bluffs_big: 'bluff with big bets', always_stabs: 'bet whenever checked to', folds_to_pressure: 'fold under pressure', calls_everything: 'call everything', raise_means_monster: 'only raise with monsters', big_means_strong: 'bet big when strong', snap_is_weak: 'act fast when weak', tight_player: 'only play premium hands' };
 
 const game = new Game();
@@ -30,6 +30,7 @@ function renderLobby() {
   const S = game.settings;
   const venue = game.roomVenue();
   $('room-name').textContent = venue.name;
+  artReady.then(() => { const src = ART.rooms[venue.id]; $('lobby-bg').style.backgroundImage = src ? `url("${src}")` : 'none'; });
   $('bankroll').textContent = money(game.bankroll);
   $('infusion').classList.toggle('hidden', !game.needsInfusion());
   $('infusion-amt').textContent = money(INFUSION);
@@ -47,7 +48,7 @@ function renderLobby() {
     const best = game.s.ladder.history.filter(h => h.level === L.level).reduce((a, h) => Math.min(a, h.place), 9);
     const dots = Array.from({ length: 5 }, (_, i) => `<i class="${L.skill >= .22 + i * .15 ? 'on' : ''}"></i>`).join('');
     return `<button class="item ${open ? '' : 'locked'} ${L.level === un ? 'current' : ''}" data-level="${L.level}" ${ok ? '' : 'disabled'}>
-      <div class="rung" style="background:radial-gradient(circle at 50% 40%, ${VENUES[L.level - 1].felt}, #0008 140%);box-shadow:0 0 0 3px ${VENUES[L.level - 1].rail}, 0 0 0 4px #0006">${L.level}</div>
+      <div class="rung" style="background:${ART.rooms[VENUES[L.level - 1].id] ? `linear-gradient(#0005,#0005), url('${ART.rooms[VENUES[L.level - 1].id]}') center 40%/cover` : `radial-gradient(circle at 50% 40%, ${VENUES[L.level - 1].felt}, #0008 140%)`};box-shadow:0 0 0 3px ${VENUES[L.level - 1].rail}, 0 0 0 4px #0006">${L.level}</div>
       <div class="grow"><div class="title">${esc(VENUES[L.level - 1].name)}</div>
         <div class="sub">Buy-in ${money(L.buyIn)} · 1st ${money(L.prizes[0])} · 2nd ${money(L.prizes[1])}</div>
         <div class="sub"><span class="dots">${dots}</span> ${skillName(L.skill)}${best < 9 ? ` · best finish: ${ordinal(best)}` : ''}</div></div>
@@ -140,7 +141,7 @@ function startSitting(mode, cfg) {
   const dl = ART.dealers?.length ? ART.dealers[VENUES.indexOf(venue) % ART.dealers.length] : ART.dealer;
   $('dealer').classList.toggle('hidden', !game.settings.showDealer);
   $('dealer').innerHTML = dl ? `<img src="${esc(dl)}" alt="Dealer" style="width:100%;height:100%;object-fit:cover">` : dealerPortrait(118, venue);
-  setRoomPhoto(venue);
+  artReady.then(() => setRoomPhoto(venue));
   buildSeats();
   setBlindsLabel();
   showBetween(false);
@@ -716,7 +717,7 @@ let toastTimer;
 function toast(text) { const t = $('toast'); t.textContent = text; t.classList.remove('hidden'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.add('hidden'), 2600); }
 
 // ======================================================================= boot
-bindLobby(); bindControls(); renderLobby();
+bindLobby(); bindControls(); renderLobby(); artReady.then(() => { if (!sit) renderLobby(); });
 setSound(game.settings.sound !== false);
 for (const evn of ['touchstart', 'pointerdown']) document.addEventListener(evn, unlockAudio, { once: true, passive: true });
 if (game.s.current) {

@@ -19,12 +19,12 @@ export const VENUES = [
     wall: 'repeating-radial-gradient(circle at 20% 30%,#4b1230 0 6px,#3a0e26 6px 14px)', floor: '#2a0a1c', felt: '#0f4f74', rail: '#0d0d0d', light: '#fff1c4', ink: '#fbeef5', dealerVest: '#0c0c0c', chipRim: '#fff' },
   { id: 'highroller', name: 'High-roller salon', blurb: 'Velvet ropes, marble, a private bar.',
     wall: 'linear-gradient(135deg,#1c1c1c,#2e2a24 60%,#1c1c1c)', floor: '#141210', felt: '#3d2b5a', rail: '#c9a45c', light: '#fff0cc', ink: '#f7efe0', dealerVest: '#000', chipRim: '#e9cf8f' },
-  { id: 'penthouse', name: 'Penthouse', blurb: 'Floor-to-ceiling windows over the city lights.',
-    wall: 'radial-gradient(circle at 30% 20%,#ffe9a8 0 2px,transparent 3px) 0 0/46px 46px, linear-gradient(#0b1630,#1a2550 70%,#2a3466)', floor: '#0b0f1c', felt: '#16384f', rail: '#d8d2c4', light: '#e6efff', ink: '#f2f5ff', dealerVest: '#0a0a0a', chipRim: '#fff' },
-  { id: 'yacht', name: 'Yacht deck', blurb: 'Teak deck, warm wind, the marina at dusk.',
-    wall: 'linear-gradient(#f3b07a,#c46a6a 45%,#3d3e72)', floor: '#9a6a3e', felt: '#1f4d5c', rail: '#f4efe6', light: '#ffe6c8', ink: '#fffaf2', dealerVest: '#1f2d4a', chipRim: '#fff' },
   { id: 'world', name: 'The Championship', blurb: 'The final table: cameras, crowd, a mountain of cash.',
     wall: 'radial-gradient(ellipse at 50% 0%,#3a5cff55,transparent 60%), linear-gradient(#05060c,#121633)', floor: '#05060c', felt: '#14213d', rail: '#c9a45c', light: '#dbe6ff', ink: '#f4f6ff', dealerVest: '#000', chipRim: '#f5d98f' },
+  { id: 'mountain', name: 'The Summit', blurb: 'A secret retreat high in the mountains, where the real champions play. The rest of the world doesn\'t know it exists.',
+    wall: 'linear-gradient(#1b2433,#2c3a52 60%,#0d1118)', floor: '#14110e', felt: '#1d3a46', rail: '#8a6a48', light: '#ffe2b8', ink: '#f2f4f8', dealerVest: '#111', chipRim: '#f0e6d2' },
+  { id: 'spaceship', name: 'The Mothership', blurb: 'Champions from every planet, one table, light-years from home.',
+    wall: 'radial-gradient(ellipse at 50% 20%,#3b6cff44,transparent 60%), linear-gradient(#060814,#101a3a)', floor: '#05060c', felt: '#1a1f4a', rail: '#9aa7c2', light: '#b8d4ff', ink: '#eef4ff', dealerVest: '#0b0e1c', chipRim: '#bfe0ff' },
 ];
 
 export const venueById = id => VENUES.find(v => v.id === id) ?? VENUES[0];

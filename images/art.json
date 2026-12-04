@@ -36,7 +36,20 @@
   "Maya": "images/portraits/maya.jpg",
   "Lucy": "images/portraits/lucy.jpg"
  },
- "rooms": {},
+ "rooms": {
+  "kitchen": "images/rooms/kitchen.jpg",
+  "basement": "images/rooms/basement.jpg",
+  "garage": "images/rooms/garage.jpg",
+  "legion": "images/rooms/legion.jpg",
+  "backroom": "images/rooms/backroom.jpg",
+  "cardclub": "images/rooms/cardclub.jpg",
+  "riverboat": "images/rooms/riverboat.jpg",
+  "casino": "images/rooms/casino.jpg",
+  "highroller": "images/rooms/highroller.jpg",
+  "world": "images/rooms/world.jpg",
+  "mountain": "images/rooms/mountain.jpg",
+  "spaceship": "images/rooms/spaceship.jpg"
+ },
  "dealers": [
   "images/portraits/dealer-m-full.jpg",
   "images/portraits/dealer-f-full.jpg"
