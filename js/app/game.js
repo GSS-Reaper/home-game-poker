@@ -23,7 +23,7 @@ export const CASH_STAKES = [
 // tournament ladder: buy-in in cents; difficulty = average skill of the table
 const LADDER_BUYINS = [20, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 25000, 50000, 100000];
 export const LADDER = LADDER_BUYINS.map((d, i) => ({
-  level: i + 1, buyIn: d * 100, prizes: [.65, .35].map(p => Math.round(d * 100 * 6 * p)),
+  level: i + 1, buyIn: d * 100, prizes: [4, 2].map(m => d * 100 * m),   // winner 4x buy-in, runner-up 2x (the whole 6-player pool): two wins from the minimum bankroll covers the next level
   skill: +(.22 + i * (.64 / (LADDER_BUYINS.length - 1))).toFixed(2), venue: VENUES[i].id,
 }));
 export const BLIND_LEVELS = [[10, 20], [15, 30], [25, 50], [50, 100], [75, 150], [100, 200], [150, 300], [200, 400], [300, 600], [400, 800], [600, 1200], [1000, 2000], [1500, 3000], [2000, 4000]];
