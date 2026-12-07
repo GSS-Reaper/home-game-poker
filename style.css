@@ -311,3 +311,10 @@ body.large .qb { font-size: 15px; height: 44px; } body.large .qb small { font-si
 .bet-bubble:empty { display: none; }
 .bet-bubble::after { content: ''; position: absolute; top: 100%; left: 50%; margin-left: -6px; border: 6px solid transparent; border-top-color: #f1d48a; }
 .slider-row { margin-top: 44px !important; }
+
+/* pinned bankroll bar: fades in once the lobby header scrolls away */
+.mini-bank { position: fixed !important; left: 0; right: 0; top: 0; z-index: 20; display: flex; justify-content: space-between; align-items: center;
+  padding: calc(var(--safe-top) + 10px) 18px 10px; background: #14110ee6; -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+  border-bottom: 1px solid #c9a45c30; opacity: 0; transform: translateY(-100%); transition: opacity .2s, transform .2s; pointer-events: none; }
+.mini-bank.show { opacity: 1; transform: none; }
+.mini-bank b { font-size: 19px; color: var(--accent); font-variant-numeric: tabular-nums; }
