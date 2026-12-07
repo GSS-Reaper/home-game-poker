@@ -9,7 +9,7 @@ import { sfx, unlockAudio, setSound } from './sound.js';
 const $ = id => document.getElementById(id);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const VERSION = 'v2.9.4';
+const VERSION = 'v2.9.5';
 const READ_LABEL = { bluffs_big: 'bluff with big bets', always_stabs: 'bet whenever checked to', folds_to_pressure: 'fold under pressure', calls_everything: 'call everything', raise_means_monster: 'only raise with monsters', big_means_strong: 'bet big when strong', snap_is_weak: 'act fast when weak', tight_player: 'only play premium hands' };
 
 const game = new Game();
@@ -31,7 +31,7 @@ function renderLobby() {
   const venue = game.roomVenue();
   $('room-name').textContent = venue.name;
   artReady.then(() => { const src = ART.rooms[venue.id]; $('lobby-bg').style.backgroundImage = src ? `url("${src}")` : 'none'; });
-  $('bankroll').textContent = $('mini-bank-num').textContent = money(game.bankroll);
+  $('bankroll').textContent = money(game.bankroll);
   renderBacker();
   // stakes
   $('stakes').innerHTML = CASH_STAKES.map(st => {
@@ -824,5 +824,3 @@ if ('serviceWorker' in navigator && location.protocol === 'https:' && !window.cl
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') navigator.serviceWorker.getRegistration().then(r => r?.update()).catch(() => {}); });
 }
 
-// keep the bankroll in view: a slim pinned bar appears once the lobby header scrolls off
-$('lobby').addEventListener('scroll', () => $('mini-bank').classList.toggle('show', $('lobby').scrollTop > 70), { passive: true });

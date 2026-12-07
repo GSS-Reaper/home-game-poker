@@ -28,7 +28,7 @@ input, textarea { font: inherit; }
 .icon-btn { background: #0006; border: 1px solid #ffffff1c; border-radius: 10px; padding: 7px 11px; color: #fff; font-size: 14px; font-weight: 600; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
 
 /* ---------------- lobby */
-#lobby { overflow-y: auto; padding: calc(var(--safe-top) + 18px) 18px calc(var(--safe-bot) + 30px); display: block; }
+#lobby { overflow-y: auto; padding: calc(var(--safe-top) + 64px) 18px calc(var(--safe-bot) + 30px); display: block; }
 .lobby-head { display: flex; justify-content: space-between; align-items: flex-end; margin-bottom: 18px; }
 .lobby-head h1 { margin: 2px 0 0; font-size: 30px; letter-spacing: -.02em; font-weight: 750; }
 .bankroll { text-align: right; } .big-num { font-size: 26px; font-weight: 700; color: var(--accent); font-variant-numeric: tabular-nums; }
