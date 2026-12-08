@@ -208,6 +208,7 @@ export class Table {
       else this.emit({ type: 'muck', hand: hid, seat: s });
     }
     const levels = [...new Set(this.contrib.filter(x => x > 0))].sort((a, b) => a - b);
+    const returned = {};
     let prev = 0;
     for (const lvl of levels) {
       let pot = 0; for (let i = 0; i < this.n; i++) pot += Math.min(this.contrib[i], lvl) - Math.min(this.contrib[i], prev);
@@ -215,11 +216,15 @@ export class Table {
       prev = lvl;
       if (pot <= 0) continue;
       if (!eligible.length) eligible = alive;
+      // chips nobody else matched (a bigger stack's all-in excess) just go back: that's not winning anything
+      const contributors = this.contrib.filter(c => c >= lvl).length;
+      if (contributors === 1 && eligible.length === 1) { returned[eligible[0]] = (returned[eligible[0]] ?? 0) + pot; continue; }
       const top = Math.max(...eligible.map(s => scores[s]));
       const ws = eligible.filter(s => scores[s] === top);
       const share = Math.floor(pot / ws.length); let rem = pot - share * ws.length;
       for (const w of ws) { const a = share + (rem-- > 0 ? 1 : 0); won[w] = (won[w] ?? 0) + a; }
     }
+    for (const [w, amt] of Object.entries(returned)) { this.stacks[w] += amt; this.emit({ type: 'return', hand: hid, seat: +w, amount: amt }); }
     for (const [w, amt] of Object.entries(won)) {
       this.stacks[w] += amt;
       this.emit({ type: 'win', hand: hid, seat: +w, amount: amt, uncontested: false, category: CATEGORY[category(scores[w])], cards: this.hole[w].slice() });
