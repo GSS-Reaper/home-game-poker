@@ -359,7 +359,10 @@ function betSizes(ap, view, cls, rng, c) {
     out.push({ to: fix(view.currentBet * (2.5 + rng.uniform(0, 1)) + (pot - view.currentBet) * .3), x: 1, label });
   } else {
     out.push({ to: fix(toFor(x)), x, label });
-    const alt = x > .55 ? .4 : .75;
+    // the alternative size keeps the player's honesty: amateurs only go BIGGER with good hands and go smaller with
+    // weak ones (otherwise bluffs drift to the bigger, more fold-inducing size and "big bet = strong" stops being true)
+    const amateur = ap.char.skill < .55 && label !== 'reversed' && rng.next() < .7;   // not always: tells stay 55–80% reliable
+    const alt = amateur ? ((cls === 'nuts' || cls === 'strong') ? Math.min(1.3, x + .25) : Math.max(.25, x * .65)) : (x > .55 ? .4 : .75);
     out.push({ to: fix(toFor(alt)), x: alt, label: 'alt' });
   }
   const allinRatio = (view.maxTo - view.myStreetBet) / Math.max(1, pot);

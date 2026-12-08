@@ -370,9 +370,12 @@ export class AP {
     const hs = this.humanSeat;
     if (hs >= 0) {
       const m = this.model(hs);
+      // only say it out loud once there's real evidence (25+ hands together), when the numbers back it up
+      // (no "tight player" to someone playing 40% of hands), and when nobody else at the table already said it
+      const said = this.director ? (this.director.saidReads ??= new Set()) : new Set();
       for (const k of m.validated()) {
-        if (!m.hyp[k].announced && this.rng.next() < .5 + .4 * this.traits.chattiness) {
-          m.hyp[k].announced = true;
+        if (!m.hyp[k].announced && m.handsSeen >= 25 && (READ_CHECK[k]?.(m) ?? true) && !said.has(k) && this.rng.next() < .5 + .4 * this.traits.chattiness) {
+          m.hyp[k].announced = true; said.add(k);
           this.pending.push([`adapt_${k}`, { p: 1 }]);
           this.memory.add('read_on', this.humanName, 0, 5, { hand: this.handNo, read: k });
           break;
@@ -436,4 +439,10 @@ function keepNames(ap) {
   ap._keep = new Set(ranked); ap._keepAt = ap.handNo; return ap._keep;
 }
 const TIER_ORDER = { seven_deuce: 0, bad_beat: 1, got_bluffed: 1, show_bluff: 2, big_win: 2, bust: 2 };
+const READ_CHECK = {
+  tight_player: m => m.get('vpip') < .26,
+  calls_everything: m => m.get('foldToBet') < .36,
+  folds_to_pressure: m => m.get('foldToBet') > .5,
+  always_stabs: m => m.get('stab') > .55,
+};
 function TIER_OF(sit) { return sit.startsWith('adapt_') ? 0 : TIER_ORDER[sit] ?? 3; }
