@@ -127,6 +127,6 @@ Start a NEW chat for these, because they need their own style line.
 
 **A7. The Hum:** A floating, glowing jellyfish-like being made of soft blue light, with a bell-shaped body and long trailing tendrils that fade into sparkles. A gentle bright core in the middle instead of a face. Serene and mysterious.
 
-**R-Far. The Far Table (room):** A poker room aboard a strange alien vessel: a round table with violet felt and a teal-lit rail, glowing chips that hum faintly, curved windows showing a nebula and two moons, odd plants in glass domes. Warm but otherworldly. Empty of characters. Wide image, no text.
+**R-Far. The Far Table (room):** Use the room style line above (tall vertical image, empty, no table, no text), in a new chat. A lounge aboard a strange alien vessel: curved walls with soft teal and violet lights, round windows showing a nebula and two moons, odd glowing plants in glass domes. Warm but otherworldly.
 
 When the pictures are done, upload them and say "alien portraits". I'll put them in the game, replacing the drawn ones.
