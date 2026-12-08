@@ -22,7 +22,7 @@ setInterval(() => { const now = performance.now(), gap = now - diag.lastTick; di
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') diag.hiddenAt = performance.now(); });
 document.addEventListener('pointerdown', e => { const t = e.target, el = t.closest?.('[id]'); diag.taps.push([performance.now(), (t.tagName || '').toLowerCase() + (el ? '#' + el.id : '') + (typeof t.className === 'string' && t.className ? '.' + t.className.split(' ')[0] : '')]); if (diag.taps.length > 25) diag.taps.shift(); }, { capture: true, passive: true });
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const VERSION = 'v2.12.1';
+const VERSION = 'v2.12.2';
 const READ_LABEL = { bluffs_big: 'bluff with big bets', always_stabs: 'bet whenever checked to', folds_to_pressure: 'fold under pressure', calls_everything: 'call everything', raise_means_monster: 'only raise with monsters', big_means_strong: 'bet big when strong', snap_is_weak: 'act fast when weak', tight_player: 'only play premium hands' };
 
 const game = new Game();

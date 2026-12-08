@@ -316,7 +316,7 @@ body.large .qb { font-size: 15px; height: 44px; } body.large .qb small { font-si
 
 /* bankroll bar: a fixed strip above the scrolling lobby */
 .mini-bank { flex: none; position: relative; z-index: 5; isolation: isolate; display: flex; justify-content: space-between; align-items: center;
-  padding: calc(var(--safe-top) + 10px) 18px 10px; background: #14110e; border-bottom: 1px solid #c9a45c30; }
+  padding: calc(var(--safe-top) + 36px) 18px 12px; background: #14110e; border-bottom: 1px solid #c9a45c30; }
 .mini-bank b { font-size: 19px; color: var(--accent); font-variant-numeric: tabular-nums; }
 
 /* haptic overlay (see haptics.js) */
