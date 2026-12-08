@@ -22,10 +22,9 @@ export class Memory {
       if (defs.length < 4) ep.defining = true;
       else { const weakest = defs.sort((a, b) => a.importance - b.importance)[0]; if (weakest.importance < importance) { weakest.defining = false; ep.defining = true; } }
     }
-    if (this.episodes.length > 120) {
-      this.episodes.sort((a, b) => this.activation(b) - this.activation(a));
-      this.episodes = this.episodes.filter((e, i) => i < 100 || e.defining);
-    }
+    // conservative forgetting: memories about you and defining moments are never dropped; other players'
+    // faint memories are trimmed only past a generous limit (the strongest 220 are always kept)
+    if (this.episodes.length > 300) this.episodes = this.keep(220);
     return ep;
   }
 
@@ -53,6 +52,13 @@ export class Memory {
     const a = Math.max(...c.map(e => this.activation(e)));
     return Math.min(1.2, 0.4 * Math.exp(-a));
   }
-  toJSON() { return { episodes: this.episodes.slice(-100), clock: this.clock, nextId: this.nextId }; }
+  keep(n) {
+    const you = this.ap?.humanName;
+    const protectedEp = e => e.defining || (you && e.who === you);
+    const rest = this.episodes.filter(e => !protectedEp(e)).sort((a, b) => this.activation(b) - this.activation(a)).slice(0, n);
+    const keepSet = new Set(rest);
+    return this.episodes.filter(e => protectedEp(e) || keepSet.has(e));   // original (time) order preserved
+  }
+  toJSON() { return { episodes: this.episodes.length > 300 ? this.keep(220) : this.episodes, clock: this.clock, nextId: this.nextId }; }
   load(j) { Object.assign(this, { episodes: j.episodes || [], clock: j.clock || 0, nextId: j.nextId || 1 }); }
 }
