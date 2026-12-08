@@ -9,7 +9,7 @@ import { sfx, unlockAudio, setSound } from './sound.js';
 const $ = id => document.getElementById(id);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const VERSION = 'v2.9.8';
+const VERSION = 'v2.9.9';
 const READ_LABEL = { bluffs_big: 'bluff with big bets', always_stabs: 'bet whenever checked to', folds_to_pressure: 'fold under pressure', calls_everything: 'call everything', raise_means_monster: 'only raise with monsters', big_means_strong: 'bet big when strong', snap_is_weak: 'act fast when weak', tight_player: 'only play premium hands' };
 
 const game = new Game();
@@ -117,7 +117,14 @@ function bindLobby() {
   $('set-sound').onchange = e => { S.sound = e.target.checked; setSound(S.sound); game.save(); if (S.sound) { unlockAudio(); sfx.chips(3); } };
   $('set-speed').oninput = e => { S.speed = +e.target.value; game.save(); };
   $('set-name').onchange = e => { const v = e.target.value.trim().slice(0, 14); if (v && !game.s.roster.some(r => r.char.name === v)) { S.humanName = v; game.save(); } else e.target.value = S.humanName; };
-  $('btn-export').onclick = async () => { const r = await log.exportFile({ state: game.s }); if (r === 'downloaded') toast('Log file saved to your downloads.'); };
+  $('btn-export').onclick = async () => {
+    let prep; try { prep = await log.prepareExport({ state: game.s }); } catch (e) { return toast('Couldn\'t gather the logs: ' + e.message); }
+    modal(`<h2>Logs ready</h2><p>${prep.hands} hands · ${prep.kb} KB.<br>Tap <b>Share</b>, then pick <b>Drive</b> (or Mail, Messages, Save to Files).</p>
+      <button class="btn primary" data-act="share">Share…</button><button class="btn" data-act="copy">Copy as text instead</button><button class="btn" data-act="no">Cancel</button>`, {
+      share: () => log.share(prep).then(() => toast('Sent. Thanks!'), e => { if (e.name !== 'AbortError') toast('Sharing didn\'t work here — try "Copy as text" and paste it to Claude.'); }),
+      copy: () => log.copy(prep).then(() => toast('Copied. Paste it into a message to Claude.'), () => toast('Couldn\'t copy — the log may be too big.')),
+    });
+  };
   $('btn-reset').onclick = () => modal(`<h2>Start over?</h2><p>This erases your bankroll, your ladder progress, and everything the players remember about you. Your logs are kept.</p>
     <button class="btn danger-outline" data-act="yes">Erase everything</button><button class="btn" data-act="no">Cancel</button>`, { yes: () => { game.reset(); renderLobby(); } });
 }

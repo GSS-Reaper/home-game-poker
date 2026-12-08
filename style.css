@@ -116,7 +116,7 @@ input[type=text], textarea { width: 100%; background: var(--panel2); border: 1px
 .tray { position: absolute; left: 50%; top: -12px; transform: translateX(-50%); width: 78px; height: 16px; border-radius: 4px; z-index: 2;
   background: linear-gradient(#0000, #0006), repeating-linear-gradient(90deg, #b3262a 0 6px, #1f1f1f 6px 7px, #1f5fa8 7px 13px, #1f1f1f 13px 14px, #23804a 14px 20px, #1f1f1f 20px 21px, #e8e2d4 21px 27px, #1f1f1f 27px 28px);
   box-shadow: 0 0 0 2px #2a1d12, 0 0 0 3px #c9a45c66, 0 3px 6px #000a; }
-.center { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; }
+.felt .center { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; }
 .pot { color: #f7eedd; padding: 3px 12px; border-radius: 20px; font-weight: 700; font-size: 14px; font-variant-numeric: tabular-nums; min-height: 24px; background: #0004; letter-spacing: .02em; }
 .pot-label { opacity: .6; font-weight: 600; font-size: 11px; text-transform: uppercase; letter-spacing: .12em; margin-right: 2px; }
 .board { display: flex; gap: 5px; min-height: 56px; }

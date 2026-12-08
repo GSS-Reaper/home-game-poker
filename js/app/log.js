@@ -74,15 +74,19 @@ export class Log {
     await new Promise(r => { const tx = db.transaction(STORE, 'readwrite'); tx.objectStore(STORE).clear(); tx.oncomplete = r; });
   }
   /** export everything as a file and open the share sheet (falls back to a download) */
-  async exportFile(extra = {}) {
+  // step 1 (slow, can wait on the database): build the file
+  async prepareExport(extra = {}) {
     const entries = await this.all();
-    const blob = new Blob([JSON.stringify({ exportedAt: new Date().toISOString(), app: 'Home Game Poker v2', ...extra, entries })], { type: 'application/json' });
-    const name = `poker-logs-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.json`;
-    const file = new File([blob], name, { type: 'application/json' });
-    if (navigator.canShare?.({ files: [file] })) {
-      try { await navigator.share({ files: [file], title: 'Poker logs for Claude' }); return 'shared'; } catch (e) { if (e.name === 'AbortError') return 'cancelled'; }
-    }
-    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove();
-    return 'downloaded';
+    const text = JSON.stringify({ exportedAt: new Date().toISOString(), app: 'Home Game Poker v2', ...extra, entries });
+    const name = `poker-logs-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.txt`;
+    const file = new File([text], name, { type: 'text/plain' });
+    return { text, name, file, hands: entries.filter(e => e.type === 'hand').length, kb: Math.round(text.length / 1024) };
   }
+  // step 2 (must run straight from a tap, or iPhones block it): open the share sheet
+  share(prep) {
+    if (!navigator.canShare?.({ files: [prep.file] })) return Promise.reject(new Error('unsupported'));
+    return navigator.share({ files: [prep.file], title: 'Poker logs for Claude' });
+  }
+  copy(prep) { return navigator.clipboard.writeText(prep.text); }
+
 }
