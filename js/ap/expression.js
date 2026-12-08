@@ -43,8 +43,10 @@ export function thinkTime(ap, d, view, rng) {
 // ------------------------------------------------------------------ the director
 // One per table: at most two lines per hand, higher tiers first (tier 1 = must-hear).
 export class Director {
-  constructor() { this.budget = 2; this.hand = 0; this.recent = []; }
-  newHand(h) { this.hand = h; this.budget = 2; }
+  // level: 'off' | 'quiet' | 'normal' | 'chatty' (the Table talk setting). Quiet: no filler (small talk, boredom,
+  // superstition, grumbles), fewer lines overall; reactions to real events and the verbal tells stay.
+  constructor(level = 'quiet') { this.budget = 2; this.hand = 0; this.recent = []; this.level = level; this.cash = false; this.bb = 2; this.fmt = null; }
+  newHand(h) { this.hand = h; this.budget = this.level === 'chatty' ? 3 : this.level === 'quiet' ? 1 : 2; }
   allow(tier) {
     if (tier === 1) return this.budget-- > -1;      // tier 1 may exceed budget by one
     if (this.budget <= 0) return false;
@@ -83,12 +85,16 @@ export class Speaker {
   say(sit, hand, opts = {}) {
     const ap = this.ap, rng = ap.rng, tier = TIER[sit] ?? 2;
     const chat = ap.char.traits.chattiness;
+    const level = ap.director?.level ?? 'normal';
+    if (level === 'off') return null;
+    if (level === 'quiet' && (tier === 3 || sit === 'tilt_rant') && !opts.force) return null;
+    const lvlMul = level === 'quiet' ? .55 : level === 'chatty' ? 1.5 : 1;
     if (!opts.force) {
-      const gap = Math.round(3 + 10 * (1 - chat));                   // quieter players wait longer between lines
+      const gap = Math.round((3 + 10 * (1 - chat)) * (level === 'chatty' ? .6 : level === 'quiet' ? 1.6 : 1));                   // quieter players wait longer between lines
       if (tier > 1 && hand - this.lastAny < gap) return null;
       const sitGap = tier === 3 ? 25 : 8;
       if (hand - (this.lastSaid[sit] ?? -99) < sitGap) return null;
-      const p = (opts.p ?? 1) * (tier === 1 ? .45 + .55 * chat : tier === 2 ? .15 + .6 * chat : .05 + .25 * chat);
+      const p = Math.min(1, lvlMul * (opts.p ?? 1) * (tier === 1 ? .45 + .55 * chat : tier === 2 ? .15 + .6 * chat : .05 + .25 * chat));
       if (rng.next() > p) return null;
     }
     const pool = this.pool(sit); if (!pool.length) return null;

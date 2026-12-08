@@ -365,3 +365,6 @@ button:disabled .haptic-overlay { pointer-events: none; }
 .rp-cards .cardf .big { display: none; }
 .rp-bar { height: 3px; background: #0004; border-radius: 2px; margin-top: 10px; overflow: hidden; }
 .rp-prog { height: 100%; background: #e9cf8f; transition: width .4s; }
+.toggle select { background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; font: inherit; font-size: 15px; flex: none; }
+.modal-card { position: relative; }
+.modal-x { position: absolute; top: 10px; right: 10px; width: 36px; height: 36px; border-radius: 50%; border: 0; background: #ffffff14; color: var(--text); font-size: 16px; line-height: 36px; padding: 0; z-index: 2; }

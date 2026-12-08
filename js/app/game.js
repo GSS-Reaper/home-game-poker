@@ -42,7 +42,7 @@ export const money = c => {
 };
 export const chipsFmt = c => Math.round(c).toLocaleString('en-US');
 
-export const DEFAULT_SETTINGS = { sevenDeuce: true, risingBlinds: true, difficulty: .3, testing: true, speed: 1, humanName: 'You', autoDeal: false, showDealer: false, sound: true };
+export const DEFAULT_SETTINGS = { sevenDeuce: true, risingBlinds: true, difficulty: .3, testing: true, speed: 1, humanName: 'You', autoDeal: false, showDealer: false, sound: true, talk: 'quiet' };
 
 export class Game {
   constructor() {
@@ -164,10 +164,10 @@ export class Sitting {
   constructor(game, mode, cfg, log) {
     this.game = game; this.mode = mode; this.cfg = cfg; this.log = log;
     const S = game.settings;
-    this.director = new Director();
+    this.director = new Director(S.talk ?? 'quiet');
     const hoursSince = game.s.lastPlayedAt ? (Date.now() - game.s.lastPlayedAt) / 3.6e6 : 24;
     let target, venueId;
-    if (mode === 'cash') { target = .2 + .55 * S.difficulty; this.stake = cfg.stake; venueId = game.roomVenue().id; }
+    if (mode === 'cash') { target = .2 + .55 * S.difficulty; this.stake = cfg.stake; venueId = game.roomVenue().id; this.director.cash = true; this.director.bb = cfg.stake.bb; }
     else { this.level = LADDER[cfg.level - 1]; target = this.level.skill; venueId = this.level.venue; }
     this.venueId = venueId;
     this.target = target;

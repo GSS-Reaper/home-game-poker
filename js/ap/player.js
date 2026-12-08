@@ -2,6 +2,7 @@
 // learning and expression behind the table's player interface:
 //   newHand(id, seat, hole) · decide(view) · observe(event) · showVoluntarily(view, reason) · tableTalk()
 // Identity is by NAME (seats change between sessions). Save/load with toJSON()/AP.from().
+import { Notebook, PILOT, afterHandRemark, greetingRemark, actionRemark } from './remarks.js';
 import { RNG, evaluate, category, rank } from '../engine/cards.js';
 import { OpponentModel, HYPOTHESES } from './mind.js';
 import { Memory } from './memory.js';
@@ -46,6 +47,7 @@ export class AP {
     this.memory = new Memory(this);
     this.affect = new Affect(this);
     this.speaker = new Speaker(this);
+    this.notes = new Notebook();   // facts about you, for fact-based remarks (pilot characters)
     this.seatNames = {}; this.seat = null;
     this.pending = [];             // lines queued for after the hand
     this.trace = [];               // per-decision trace (for logs / "what they think")
@@ -72,6 +74,7 @@ export class AP {
   startSession(hoursSince = 24) {
     if (this.sessions > 0) betweenSessions(this, hoursSince);
     this.affect.newSession();
+    this.notes.startNight(this.sessions);
     this.handsPlayed = 0;
     this.sessionGreeted = false;
   }
@@ -81,6 +84,9 @@ export class AP {
   }
   /** greeting at the start of a session (the app shows it as table chat) */
   greet(hand = 0) {
+    const level = this.director?.level ?? 'normal';
+    if (level === 'off') return null;
+    if (PILOT.has(this.name)) { const g = greetingRemark(this); if (g) return { text: g.replace('{you}', this.humanName), sit: 'greet_remark' }; }
     const r = this.relations[this.humanName];
     const known = r && r.sessions > 0;
     const sit = known ? (this.recallKind('bluffed_by', this.humanName) && this.rng.chance(.5) ? 'callback_bluff'
@@ -99,7 +105,8 @@ export class AP {
     const d = decideCore(this, view, this.rng);
     this.target = d.target ?? null;
     d.think = thinkTime(this, d, view, this.rng);
-    const line = actionLine(this, d, view, this.rng);
+    const level = this.director?.level ?? 'normal';
+    const line = level === 'off' ? null : PILOT.has(this.name) ? ((() => { try { const t = actionRemark(this, d, view); return t ? { text: t } : null; } catch { return null; } })()) : actionLine(this, d, view, this.rng);
     if (line) d.line = line;
     const ratio = d.kind === 'raise' ? (d.to - view.myStreetBet) / Math.max(1, view.pot) : view.toCall / Math.max(1, view.pot);
     this.h.myActs.push({ street: view.street, kind: d.kind, cls: d.cls, ratio, E: d.E, facing: view.toCall > 0, toCall: view.toCall, pot: view.pot });
@@ -128,6 +135,16 @@ export class AP {
     // at most one line after the hand, highest-tier first
     const order = this.pending.sort((a, b) => (TIER_OF(a[0]) - TIER_OF(b[0])));
     this.pending = [];
+    const level = this.director?.level ?? 'normal';
+    if (level === 'off') return null;
+    // pilot characters: only remarks built from true facts about tonight and your history; otherwise silence
+    if (PILOT.has(this.name)) {
+      if (this.director && !this.director.allow(2)) return null;
+      const r = afterHandRemark(this, this.handNo);
+      if (r) { this.director?.heard(r); return r; }
+      const sd = order.find(([sit]) => sit === 'seven_deuce'); if (sd) { const x = this.speaker.say('seven_deuce', this.handNo, sd[1]); if (x) return x.text; }
+      return null;
+    }
     for (const [sit, o] of order) {
       const r = this.speaker.say(sit, this.handNo, o);
       if (r) return r.text;
@@ -219,6 +236,7 @@ export class AP {
   }
 
   onHandEnd(ev) {
+    if (PILOT.has(this.name)) try { this.notes.observe(this, ev); } catch (e) { /* never let talk break the game */ }
     const h = this.h, me = this.seat, bb = h.bb || 2;
     this.handsPlayed++;
     const net = (ev.net?.[me] ?? 0) / bb;
@@ -420,7 +438,7 @@ export class AP {
       // keep what matters: you always, plus the opponents they know best (bounded storage)
       models: Object.fromEntries(Object.entries(this.models).filter(([k, m]) => k === this.humanName || keepNames(this).has(k)).map(([k, m]) => [k, m.toJSON()])),
       relations: Object.fromEntries(Object.entries(this.relations).filter(([k]) => k === this.humanName || keepNames(this).has(k)).map(([k, r]) => [k, r.toJSON()])),
-      memory: this.memory.toJSON(), affect: this.affect.toJSON(), speaker: this.speaker.toJSON(),
+      memory: this.memory.toJSON(), affect: this.affect.toJSON(), speaker: this.speaker.toJSON(), notes: this.notes.toJSON(),
     };
   }
   static from(j, opts = {}) {
@@ -428,7 +446,7 @@ export class AP {
     Object.assign(ap, { offsets: j.offsets || {}, learnLog: j.learnLog || [], luckTags: j.luckTags || 0, skillDrift: j.skillDrift || 0, sessions: j.sessions || 0 });
     for (const [k, m] of Object.entries(j.models || {})) ap.models[k] = OpponentModel.from(ap, m);
     for (const [k, r] of Object.entries(j.relations || {})) ap.relations[k] = Relation.from(r);
-    ap.memory.load(j.memory || {}); ap.affect.load(j.affect || {}); ap.speaker.load(j.speaker);
+    ap.memory.load(j.memory || {}); ap.affect.load(j.affect || {}); ap.speaker.load(j.speaker); ap.notes.load(j.notes);
     return ap;
   }
 }

@@ -15,7 +15,7 @@ export class SessionTracker {
     const pot = cur.wins.reduce((a, w) => a + w.amount, 0);
     const myActs = events.filter(e => e.type === 'action' && e.seat === 0);
     const vol = myActs.some(a => a.street === 'preflop' && (a.action === 'call' || a.action === 'raise') && a.toCallBefore > 0);
-    const rec = { id: cur.id, names: cur.names, looks: cur.looks, you, board, start: cur.start, end: cur.end, shown: cur.shown, wins: cur.wins, pot, net,
+    const rec = { id: cur.id, names: cur.names, looks: cur.looks, holes: cur.holes, you, board, start: cur.start, end: cur.end, shown: cur.shown, wins: cur.wins, pot, net,
       dealt: !!you, vol, sawFlop: board.length >= 3 && !myActs.some(a => a.action === 'fold' && a.street === 'preflop'),
       showdown: !!cur.shown[0] || (cur.wins.some(w => w.seat === 0) && Object.keys(cur.shown).length > 0),
       aggrPost: myActs.some(a => a.street !== 'preflop' && (a.action === 'bet' || a.action === 'raise')),
@@ -105,7 +105,8 @@ export function replaySteps(h, fmt) {
   for (const w of h.wins) involved.add(w.seat);
   if (!h.you) involved.delete(0);
   const start = ev.find(e => e.type === 'hand_start');
-  steps.push({ cap: `Blinds ${fmt(start?.sb ?? 0)}/${fmt(start?.bb ?? 0)}. ${h.you ? 'You have ' + cardsTxt(h.you) + '.' : ''}`, board: 0, pot: ev.filter(e => e.type === 'blind').reduce((a, e) => a + e.amount, 0), act: {} });
+  const dealt = [...involved].filter(s => s !== 0 && h.holes?.[s]).map(s => `${h.names[s]} ${cardsTxt(h.holes[s])}`).join(', ');
+  steps.push({ cap: `Blinds ${fmt(start?.sb ?? 0)}/${fmt(start?.bb ?? 0)}. ${h.you ? 'You have ' + cardsTxt(h.you) : ''}${dealt ? (h.you ? '; ' : '') + dealt : ''}.`, board: 0, pot: ev.filter(e => e.type === 'blind').reduce((a, e) => a + e.amount, 0), act: {} });
   let board = 0, pot = steps[0].pot; const act = {}; const shown = {};
   for (const e of ev) {
     if (e.type === 'action') {

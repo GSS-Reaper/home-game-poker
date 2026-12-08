@@ -22,7 +22,7 @@ setInterval(() => { const now = performance.now(), gap = now - diag.lastTick; di
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') diag.hiddenAt = performance.now(); });
 document.addEventListener('pointerdown', e => { const t = e.target, el = t.closest?.('[id]'); diag.taps.push([performance.now(), (t.tagName || '').toLowerCase() + (el ? '#' + el.id : '') + (typeof t.className === 'string' && t.className ? '.' + t.className.split(' ')[0] : '')]); if (diag.taps.length > 25) diag.taps.shift(); }, { capture: true, passive: true });
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const VERSION = 'v2.12.2';
+const VERSION = 'v2.13.0';
 const READ_LABEL = { bluffs_big: 'bluff with big bets', always_stabs: 'bet whenever checked to', folds_to_pressure: 'fold under pressure', calls_everything: 'call everything', raise_means_monster: 'only raise with monsters', big_means_strong: 'bet big when strong', snap_is_weak: 'act fast when weak', tight_player: 'only play premium hands' };
 
 const game = new Game();
@@ -72,7 +72,7 @@ function renderLobby() {
   // settings
   $('set-difficulty').value = S.difficulty; $('difficulty-label').textContent = difficultyName(S.difficulty);
   $('set-seven').checked = S.sevenDeuce; $('set-blinds').checked = S.risingBlinds; $('set-testing').checked = S.testing;
-  $('set-autodeal').checked = S.autoDeal; $('set-large').checked = !!S.largeText; document.body.classList.toggle('large', !!S.largeText); $('set-dealer').checked = !!S.showDealer; $('set-sound').checked = S.sound !== false; $('set-haptics').checked = S.haptics !== false; $('set-speed').value = S.speed; $('set-name').value = S.humanName;
+  $('set-autodeal').checked = S.autoDeal; $('set-large').checked = !!S.largeText; document.body.classList.toggle('large', !!S.largeText); $('set-dealer').checked = !!S.showDealer; $('set-sound').checked = S.sound !== false; $('set-haptics').checked = S.haptics !== false; $('set-talk').value = S.talk ?? 'quiet'; $('set-speed').value = S.speed; $('set-name').value = S.humanName;
   const c = game.s.career;
   $('career').innerHTML = `Hands played: ${c.hands.toLocaleString()}<br>Net result: ${money(c.net)}<br>Tournaments: ${c.tourneys} (cashed ${c.cashes}, won ${c.wins})<br>Stakes from ${BACKER.name}: ${game.backer.stakes}${game.backer.owed ? ` (still owe ${money(game.backer.owed)})` : ''}<br>Players you know: ${game.s.roster.filter(r => r.relations?.[S.humanName]).length}`;
   log.count().then(n => { $('log-count').textContent = `${n} entries`; });
@@ -129,6 +129,7 @@ function bindLobby() {
   $('set-dealer').onchange = e => { S.showDealer = e.target.checked; game.save(); };
   $('set-large').onchange = e => { S.largeText = e.target.checked; document.body.classList.toggle('large', S.largeText); game.save(); };
   $('set-autodeal').onchange = e => { S.autoDeal = e.target.checked; game.save(); };
+  $('set-talk').onchange = e => { S.talk = e.target.value; if (sit) sit.director.level = S.talk; game.save(); };
   $('set-haptics').onchange = e => { S.haptics = e.target.checked; setHaptics(S.haptics); game.save(); };
   $('last-recap').onclick = () => showRecap(game.s.lastRecap);
   $('set-sound').onchange = e => { S.sound = e.target.checked; setSound(S.sound); game.save(); if (S.sound) { unlockAudio(); sfx.chips(3); } };
@@ -172,6 +173,7 @@ function startSitting(mode, cfg) {
     if (cfg.resume) { if (mode === 'cash') game.s.bankroll += cfg.resume.stacks[0]; game.s.current = null; game.save(); renderLobby(); }
     return;
   }
+  sit.director.fmt = c => (mode === 'tourney' ? chipsFmt(c) : money(c));
   ui = { session: new SessionTracker({ mode, label: mode === 'cash' ? cfg.label ?? '' : 'Level ' + (cfg.level ?? '') }), mode, potBase: 0, bets: {}, hands: [], logLines: [], handId: null, busy: false, leaveAfter: false, waiting: null, handOver: true, folded: new Set() };
   sit.table.listeners.push(ev => ui.queue.push(ev));
   ui.queue = [];
@@ -484,7 +486,7 @@ async function animate(ev) {
       break;
     }
     case 'hand_end':
-      if (ui.cur) { ui.cur.board = sit.table.board.slice(); ui.cur.end = ev.stacks.slice(); ui.hands.push(ui.cur); try { ui.session.add(ui.cur, ui.cur.events); } catch (e) { console.warn('recap', e); } if (ui.hands.length > 40) ui.hands.shift(); ui.cur = null; }
+      if (ui.cur) { ui.cur.holes = Object.fromEntries(Object.entries(sit.table.hole || {}).map(([k, v]) => [k, v.slice()])); ui.cur.board = sit.table.board.slice(); ui.cur.end = ev.stacks.slice(); ui.hands.push(ui.cur); try { ui.session.add(ui.cur, ui.cur.events); } catch (e) { console.warn('recap', e); } if (ui.hands.length > 40) ui.hands.shift(); ui.cur = null; }
       ui.handOver = true; ui.fast = false; $('ffwd').classList.add('hidden');
       updateStacks(ev.stacks);
       break;
@@ -905,7 +907,7 @@ function showRecap(rc) {
   const when = new Date(rc.at).toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' });
   const story = rc.story;
   const storyWinner = story ? story.wins.map(w => (w.seat === 0 ? 'You' : story.names[w.seat])).join(' & ') : '';
-  modal(`<div class="eyebrow">${esc(rc.venue)} · ${esc(when)}</div><h2>${esc(rc.headline || 'How the night went')}</h2>
+  modal(`<button class="modal-x" data-act="ok" aria-label="Close">✕</button><div class="eyebrow">${esc(rc.venue)} · ${esc(when)}</div><h2>${esc(rc.headline || 'How the night went')}</h2>
     <p class="muted small">${st.hands} hands · you played ${st.played}% · won ${st.potsWon} pot${st.potsWon === 1 ? '' : 's'}${st.showdowns ? ` · ${st.showdownsWon} of ${st.showdowns} showdowns` : ''} · ${st.minutes} min</p>
     ${story ? `<div class="rc-story"><div class="eyebrow">The hand of the night</div><div class="rc-story-line">${f(story.pot)} pot · ${esc(storyWinner)} took it</div>${miniHand(story)}
       <button class="btn primary" data-act="story">▶ Replay it</button></div>` : ''}
@@ -913,7 +915,7 @@ function showRecap(rc) {
       ${m.hand.events ? `<button class="linkish" data-act="m${i}">Replay ›</button>` : ''}</div>`).join('')}</div>` : ''}
     <div class="rc-table"><div class="eyebrow">What the table thinks of you now</div>
       ${rc.opinions.length ? rc.opinions.map(o => `<div class="rc-op"><span class="rc-face">${faceHTML(o.names?.[0] ?? o.name, o.look, 30)}</span><span><b>${esc(o.name)}</b> ${esc(o.line || '')}${o.feeling ? `${o.line ? '. ' : ' '}<span class="muted">“${esc(o.feeling)}”</span>` : ''}</span></div>`).join('') : '<p class="muted small">Nobody has figured you out yet.</p>'}</div>
-    <button class="btn" data-act="ok">Close</button>`, {
+    <button class="btn primary" data-act="ok">Back to lobby</button>`, {
     story: () => playReplay(story, rc),
     ...Object.fromEntries(rc.moments.map((m, i) => [`m${i}`, () => playReplay(m.hand, rc)])),
   });
@@ -923,11 +925,12 @@ function playReplay(h, rc) {
   const f = recapFmt(rc);
   const { steps, seats } = replaySteps(h, f);
   let i = 0, playing = true, timer = null;
-  modal(`<div class="eyebrow">Hand #${h.id} · replay</div>
+  modal(`<button class="modal-x" data-act="ok" aria-label="Close">✕</button><div class="eyebrow">Hand #${h.id} · replay</div>
     <div class="rp"><div class="rp-board" id="rp-board"></div><div class="rp-pot" id="rp-pot"></div>
       <div class="rp-cap" id="rp-cap"></div><div class="rp-seats" id="rp-seats"></div>
       <div class="rp-bar"><div class="rp-prog" id="rp-prog"></div></div></div>
-    <div class="row gap"><button class="btn" data-act="back">‹ Recap</button><button class="btn" id="rp-play">Pause</button><button class="btn" id="rp-next">Step ›</button></div>`, {
+    <div class="row gap"><button class="btn" data-act="back">‹ Recap</button><button class="btn" id="rp-play">Pause</button><button class="btn" id="rp-next">Step ›</button></div>
+    <button class="btn primary" data-act="ok">Back to lobby</button>`, {
     back: () => { clearTimeout(timer); showRecap(rc); },
   });
   const render = () => {
@@ -938,7 +941,7 @@ function playReplay(h, rc) {
     $('rp-seats').innerHTML = seats.map(seat => {
       const nm = seat === 0 ? 'You' : h.names[seat];
       const folded = Object.entries(s.act).some(([k, v]) => +k === seat && v === 'Fold');
-      const cards = seat === 0 ? h.you : s.shown?.[seat];
+      const cards = seat === 0 ? h.you : (h.holes?.[seat] ?? s.shown?.[seat]);
       const look = h.looks?.[seat];
       return `<div class="rp-seat ${s.focus === seat ? 'focus' : ''} ${s.winner === seat ? 'won' : ''} ${folded ? 'folded' : ''}">
         <span class="rp-face">${seat === 0 ? youFace() : faceHTML(nm, look, 34)}</span><span class="rp-name">${esc(nm)}</span>
@@ -947,6 +950,8 @@ function playReplay(h, rc) {
     $('rp-prog').style.width = `${Math.round(100 * (i + 1) / steps.length)}%`;
     $('rp-play').textContent = i >= steps.length - 1 ? 'Watch again' : playing ? 'Pause' : 'Play';
   };
+  const stopOnClose = new MutationObserver(() => { if ($('modal').classList.contains('hidden') || !$('rp-cap')) { clearTimeout(timer); playing = false; stopOnClose.disconnect(); } });
+  stopOnClose.observe($('modal'), { attributes: true, childList: true, subtree: true });
   const tick = () => { clearTimeout(timer); if (!playing || i >= steps.length - 1) { render(); return; } timer = setTimeout(() => { i++; render(); tick(); }, steps[i].street ? 2000 : steps[i + 1]?.final ? 1800 : 1400); };
   $('rp-play').onclick = e => { e.stopPropagation(); if (i >= steps.length - 1) { i = 0; playing = true; } else playing = !playing; render(); tick(); };
   $('rp-next').onclick = e => { e.stopPropagation(); playing = false; clearTimeout(timer); if (i < steps.length - 1) i++; render(); };
