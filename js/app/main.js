@@ -22,7 +22,7 @@ setInterval(() => { const now = performance.now(), gap = now - diag.lastTick; di
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') diag.hiddenAt = performance.now(); });
 document.addEventListener('pointerdown', e => { const t = e.target, el = t.closest?.('[id]'); diag.taps.push([performance.now(), (t.tagName || '').toLowerCase() + (el ? '#' + el.id : '') + (typeof t.className === 'string' && t.className ? '.' + t.className.split(' ')[0] : '')]); if (diag.taps.length > 25) diag.taps.shift(); }, { capture: true, passive: true });
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const VERSION = 'v2.14.2';
+const VERSION = 'v2.15.1';
 const READ_LABEL = { bluffs_big: 'bluff with big bets', always_stabs: 'bet whenever checked to', folds_to_pressure: 'fold under pressure', calls_everything: 'call everything', raise_means_monster: 'only raise with monsters', big_means_strong: 'bet big when strong', snap_is_weak: 'act fast when weak', tight_player: 'only play premium hands' };
 
 const game = new Game();
@@ -159,8 +159,8 @@ function confirmTourney(level) {
 // ======================================================================= table setup
 const SEAT_POS = [[50, 90], [10, 68], [10, 36], [27, 14], [73, 14], [90, 52]];   // % of the felt area
 const CENTER = [50, 47];
-const FRONT_POS = [[50, 70], [32, 65], [31, 31], [46, 29], [69, 30], [67, 66]];
-const BET_POS = [[50, 79], [33, 70], [32, 33], [31, 27], [64, 28], [73, 70]];   // where each player's bet sits, clear of the board   // where shown cards sit, clear of the board
+const FRONT_POS = [[50, 70], [38, 68], [39, 38], [44, 29], [60, 31], [66, 69]];
+const BET_POS = [[52, 75], [36, 72], [34, 35], [40, 34], [57, 35], [70, 62]];   // where each player's bet sits, clear of the board   // where shown cards sit, clear of the board
 const lerp = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
 
 function resumeSitting(snap) {
@@ -292,10 +292,12 @@ function seatCards(s, cards, show) {
 // each player's chips in front of them: one column of 8 at a full buy-in (or the tournament's starting stack),
 // more columns as they win (up to 4), fewer chips as they lose
 const STACK_COLS = ['#b3262a', '#23804a', '#1c1c1c', '#1f5fa8'];
+// each player's stack sits on the felt in front of them (bets go further in, toward the pot)
+const STACK_POS = [[32, 84], [23, 79], [26, 44], [25, 27], [76, 31], [82, 70]];
 function stackChips(s, v) {
-  const seat = seatEl(s); if (!seat) return;
-  let el = seat.querySelector('.stackchips');
-  if (!el) { el = document.createElement('div'); el.className = 'stackchips ' + (seat.querySelector('.cards')?.classList.contains('right') ? 'on-left' : 'on-right'); seat.appendChild(el); }
+  const host = $('seats'); if (!host || !STACK_POS[s]) return;
+  let el = $('stackchips-' + s);
+  if (!el) { el = document.createElement('div'); el.className = 'stackchips'; el.id = 'stackchips-' + s; host.appendChild(el); const [x, y] = STACK_POS[s]; el.style.left = x + '%'; el.style.top = y + '%'; }
   const ref = sit.mode === 'cash' ? (sit.stake?.buyIn ?? 100 * sit.table.bb) : (sit.startStack ?? 1500);
   const n = v > 0 ? Math.max(1, Math.min(32, Math.round(8 * v / ref))) : 0;
   if (el.dataset.n === String(n)) return;
@@ -303,7 +305,7 @@ function stackChips(s, v) {
   let h = '';
   for (let c = 0; c * 8 < n; c++) {
     const k = Math.min(8, n - c * 8);
-    h += `<div class="scol">${Array.from({ length: k }, (_, i) => `<i style="bottom:${i * 2.6}px;--c:${STACK_COLS[c % 4]}"></i>`).join('')}</div>`;
+    h += `<div class="scol">${Array.from({ length: k }, (_, i) => `<i style="bottom:${i * 2.2}px;--c:${STACK_COLS[c % 4]}"></i>`).join('')}</div>`;
   }
   el.innerHTML = h;
 }
@@ -413,7 +415,7 @@ async function animate(ev) {
       ui.cur = { events: [(({ history, view, ...l }) => l)(ev)], looks: Object.fromEntries(sit.aps.map((a, i) => [i + 1, a.char.look])), id: ev.hand, names: { ...ev.names }, you: sit.table.hole[0]?.slice(), shown: {}, wins: [], board: [], start: ev.stacks.slice() };
       ui.startStacks = ev.stacks.slice();
       $('you-label').className = 'you-label hidden';
-      ui.explained = false; ui.potBase = 0; $('board').innerHTML = ''; $('pot-amt').textContent = fmt(0); $('table-msg').textContent = ''; $('table-msg').classList.remove('why', 'light'); document.querySelectorAll('.cardf.dim, .cardf.used').forEach(c => c.classList.remove('dim', 'used'));
+      ui.explained = false; ui.runout = false; $('board').classList.remove('suspense'); ui.potBase = 0; $('board').innerHTML = ''; $('pot-amt').textContent = fmt(0); $('table-msg').textContent = ''; $('table-msg').classList.remove('why', 'light'); document.querySelectorAll('.cardf.dim, .cardf.used').forEach(c => c.classList.remove('dim', 'used'));
       for (let s = 0; s < t.n; s++) { setStatus(s, ''); setBet(s, 0); seatEl(s).classList.remove('folded', 'winner-glow'); seatCards(s, null); }
       $('fx').innerHTML = '';
       updateStacks(ev.stacks);
@@ -458,12 +460,24 @@ async function animate(ev) {
       for (let s = 0; s < t.n; s++) if (!ui.folded.has(s)) setStatus(s, '');
       ui.potBase = ev.pot; $('pot-amt').textContent = fmt(ev.pot);
       const have = $('board').children.length;
+      if (ui.runout && !ui.fast) {
+        // all-in with the cards face up: slow down and let each card land
+        const k = Math.max(.75, game.settings.speed);
+        $('board').classList.add('suspense');
+        await sleep(1300 * k);
+        for (let i = have; i < ev.board.length; i++) {
+          $('board').insertAdjacentHTML('beforeend', cardHTML(ev.board[i], 'slowdeal')); sfx.card();
+          await sleep((i < 3 ? 700 : 900) * k);
+        }
+        await sleep(900 * k);
+      } else
       for (let i = have; i < ev.board.length; i++) { $('board').insertAdjacentHTML('beforeend', cardHTML(ev.board[i], 'deal')); if (!ui.fast) sfx.card(); await sleep(140 * spd()); }
       addLog(`<div class="street">${ev.street} · ${cardsTxt(ev.board)} · pot ${fmt(ev.pot)}</div>`);
       await sleep(350 * spd());
       break;
     }
     case 'reveal':
+      ui.runout = true; $('pre-row').classList.add('hidden');
       ui.cur && (ui.cur.shown[ev.seat] = { cards: ev.cards });
       await collectBets();
       seatCards(ev.seat, ev.cards, true);
@@ -544,7 +558,7 @@ let curView = null, decideStart = 0;
 // ---- act in advance: Check/Fold, Call any, All-in, chosen while others are still acting
 function updatePre() {
   const el = $('pre-row'); if (!el || !sit) return;
-  const show = ui.busy && !ui.handOver && !curView && !!ui.cur?.you && !ui.folded.has(0) && (sit.table.stacks?.[0] ?? 0) > 0 && $('showmuck').classList.contains('hidden');
+  const show = ui.busy && !ui.handOver && !curView && !ui.runout && !!ui.cur?.you && !ui.folded.has(0) && (sit.table.stacks?.[0] ?? 0) > 0 && $('showmuck').classList.contains('hidden');
   el.classList.toggle('hidden', !show);
   if (!show && !curView) { /* keep the choice until it's used or the hand ends */ }
   for (const b of el.querySelectorAll('.pre')) b.classList.toggle('on', ui.pre === b.dataset.pre);
@@ -569,6 +583,7 @@ function showBetween(on) {
 function showControls(view) {
   diag.phase = 'your turn';
   curView = view; decideStart = performance.now(); sfx.turn();
+  $('pre-row').classList.add('hidden');   // your turn: the act-in-advance row gives way to the real buttons
   seatEl(0).classList.add('acting');
   showBetween(false);
   $('action-row').classList.remove('hidden'); $('bet-panel').classList.add('hidden');
@@ -1036,7 +1051,7 @@ function explainWin(ev) {
   $('table-msg').classList.add('why');
   // highlight the five cards, dim the rest
   const used = new Set(W.five);
-  const scope = [$('board'), $('front-' + ev.seat), ev.seat === 0 ? seatEl(0) : null].filter(Boolean);
+  const scope = [$('board'), $('front-' + ev.seat), ev.seat === 0 ? $('you-cards') : null].filter(Boolean);
   for (const el of scope) for (const c of el.querySelectorAll('.cardf[data-c]')) {
     const v = +c.dataset.c; c.classList.toggle('used', used.has(v)); c.classList.toggle('dim', !used.has(v));
   }
@@ -1044,8 +1059,12 @@ function explainWin(ev) {
 
 // the lighter version: one short line, short hand names ("Straight beats your pair of 3s")
 function shortHand(d) {
-  const r = i => { const x = RANKS[d.rs[i]]; return (x === 'T' ? '10' : x) + 's'; }, R1 = i => { const x = RANKS[d.rs[i]]; return x === 'T' ? '10' : x; };
-  return [`${R1(0)} high`, `Pair of ${r(0)}`, `Two pair, ${r(0)} & ${r(1)}`, `Three ${r(0)}`, `Straight to ${R1(d.rs[0] === 3 && d.rs[4] === 12 ? 0 : 0)}`, `Flush, ${R1(0)} high`, `Full house, ${r(0)} full`, `Four ${r(0)}`, `Straight flush to ${R1(0)}`][d.cat];
+  const W = ['deuce', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'jack', 'queen', 'king', 'ace'];
+  const w = i => W[d.rs[i]], ws = i => (d.rs[i] === 4 ? 'sixes' : W[d.rs[i]] + 's');
+  const cap = t => t[0].toUpperCase() + t.slice(1);
+  const top = (d.cat === 4 || d.cat === 8) && d.rs[0] === 3 && d.rs[4] === 12 ? 'five' : w(0);
+  return cap([`${w(0)} high`, `pair of ${ws(0)}`, `two pair, ${ws(0)} & ${ws(1)}`, `three ${ws(0)}`, `straight to the ${top}`, `${w(0)}-high flush`,
+    `${ws(0)} full of ${ws(1)}`, `four ${ws(0)}`, `straight flush to the ${top}`][d.cat]);
 }
 function explainLight(ev, W, L, loser) {
   let msg = shortHand(W);
@@ -1057,6 +1076,6 @@ function explainLight(ev, W, L, loser) {
   }
   $('table-msg').textContent = msg; $('table-msg').classList.add('why', 'light');
   const used = new Set(W.five);
-  const scope = [$('board'), $('front-' + ev.seat), ev.seat === 0 ? seatEl(0) : null].filter(Boolean);
+  const scope = [$('board'), $('front-' + ev.seat), ev.seat === 0 ? $('you-cards') : null].filter(Boolean);
   for (const el of scope) for (const c of el.querySelectorAll('.cardf[data-c]')) { const v = +c.dataset.c; c.classList.toggle('used', used.has(v)); c.classList.toggle('dim', !used.has(v)); }
 }
