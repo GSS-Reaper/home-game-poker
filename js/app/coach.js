@@ -1,0 +1,280 @@
+// The coach: after a hand, looks at each decision you made and says, in plain words, whether it was a good one and why.
+// It only uses what you could have known at the time (your cards, the board, the bets, and how each player has played tonight).
+// Odds are worked out by dealing the rest of the hand out many times against the hands each opponent was likely to hold.
+import { evaluate, category, rank, suit, RNG, RANKS } from '../engine/cards.js';
+import { preflopPct, drawInfo, handClass } from '../ap/perception.js';
+
+const RANK_WORD = ['two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'jack', 'queen', 'king', 'ace'];
+const PLURAL = r => r === 4 ? 'sixes' : RANK_WORD[r] + 's';
+const SUIT_SYM = '♣♦♥♠';
+const cardTxt = c => (RANKS[rank(c)] === 'T' ? '10' : RANKS[rank(c)]) + SUIT_SYM[suit(c)];
+const pct = p => Math.round(p * 100) + '%';
+/** "about 1 time in 3" style, for people who don't think in percentages */
+function oneIn(p) {
+  if (p >= .9) return 'almost every time';
+  if (p >= .56) return `about ${Math.round(p * 10)} times in 10`;
+  if (p >= .45) return 'about half the time';
+  if (p < .04) return 'almost never';
+  const n = 1 / p; return `about 1 time in ${n < 4 ? (Math.round(n * 2) / 2).toString().replace('.5', '½') : Math.round(n)}`;
+}
+
+// ------------------------------------------------------------------ what everyone has done tonight
+export class CoachTracker {
+  constructor() { this.p = {}; this.you = { dealt: 0, vpip: 0, pfr: 0, verdicts: {}, reviewed: 0 }; this.reviews = {}; }
+  stat(name) { return (this.p[name] ??= { dealt: 0, vpip: 0, pfr: 0, bets: 0, bigBets: 0, faced: 0, foldedToBet: 0, sdAfterBig: [], shown: [] }); }
+  add(hand) {
+    const names = hand.names || {}, ev = hand.events || [];
+    const start = ev.find(e => e.type === 'hand_start') ?? hand.events?.[0];
+    const dealt = Object.keys(names).map(Number).filter(s => (hand.start?.[s] ?? start?.stacks?.[s] ?? 0) > 0);
+    const vp = new Set(), pr = new Set(); const big = new Set();
+    let facing = {};
+    for (const e of ev) {
+      if (e.type === 'board') facing = {};
+      if (e.type !== 'action') continue;
+      const pre = e.street === 'preflop';
+      if (pre && (e.action === 'call' || e.action === 'raise' || e.action === 'bet')) vp.add(e.seat);
+      if (pre && (e.action === 'raise' || e.action === 'bet')) pr.add(e.seat);
+      if (!pre && (e.action === 'bet' || e.action === 'raise')) { if (e.seat) this.stat(names[e.seat]).bets++; if (e.amount >= .6 * (e.potBefore || 1)) { big.add(e.seat); if (e.seat) this.stat(names[e.seat]).bigBets++; } for (const s of dealt) if (s !== e.seat) facing[s] = true; }
+      if (!pre && e.seat && facing[e.seat] && (e.action === 'fold' || e.action === 'call' || e.action === 'raise')) { const st = this.stat(names[e.seat]); st.faced++; if (e.action === 'fold') st.foldedToBet++; facing[e.seat] = false; }
+    }
+    for (const s of dealt) {
+      if (s === 0) { this.you.dealt++; if (vp.has(0)) this.you.vpip++; if (pr.has(0)) this.you.pfr++; continue; }
+      const st = this.stat(names[s]); st.dealt++; if (vp.has(s)) st.vpip++; if (pr.has(s)) st.pfr++;
+    }
+    // what people turned out to have when they bet big (only hands that were actually shown)
+    const board = hand.board || [];
+    for (const [s, sh] of Object.entries(hand.shown || {})) {
+      if (+s === 0 || !sh?.cards || board.length < 3) continue;
+      const cls = handClass(sh.cards, board);
+      const st = this.stat(names[s]); st.shown.push(cls);
+      if (big.has(+s)) st.sdAfterBig.push(cls);
+    }
+  }
+  /** how loose (share of hands played) and how honest their big bets have been, with sensible defaults early on */
+  read(name) {
+    const st = this.p[name]; const n = st?.dealt ?? 0;
+    const vpip = n >= 6 ? st.vpip / n : .35, pfr = n >= 6 ? st.pfr / n : .12;
+    const shownBig = st?.sdAfterBig ?? [];
+    const bluffs = shownBig.filter(c => c === 'air' || c === 'draw').length;
+    const bluffy = shownBig.length >= 2 ? Math.min(.6, (bluffs + .5) / (shownBig.length + 2)) : .25;
+    const foldRate = st && st.faced >= 4 ? st.foldedToBet / st.faced : .45;
+    return { n, vpip, pfr, bluffy, foldRate, shownBig, st };
+  }
+  describe(name) {
+    const r = this.read(name); if (r.n < 6) return null;
+    const bits = [`plays ${r.st.vpip} of ${r.n} hands${r.vpip > .45 ? ' (very loose)' : r.vpip < .2 ? ' (very tight)' : ''}`];
+    if (r.shownBig.length) { const strong = r.shownBig.filter(c => c === 'strong' || c === 'nuts').length; bits.push(r.shownBig.length === 1 ? `the one time we saw what they had after a big bet, it was ${strong ? 'a strong hand' : 'not much'}` : `showed a strong hand ${strong} of the ${r.shownBig.length} times we saw what they had after a big bet`); }
+    if (r.st.faced >= 4) bits.push(r.foldRate > .6 ? 'folds to bets a lot' : r.foldRate < .3 ? 'rarely folds to a bet' : 'folds to bets about half the time');
+    return `${name} tonight: ${bits.join('; ')}.`;
+  }
+}
+
+// ------------------------------------------------------------------ odds
+function sampleFor(deck, rd, rng, board, aggressive, cache) {
+  const floor = Math.max(0, 1 - rd.range);
+  for (let t = 0; t < 30; t++) {
+    const i = rng.int(deck.length); let j = rng.int(deck.length - 1); if (j >= i) j++;
+    const h = [deck[i], deck[j]];
+    if (preflopPct(h) < floor && rng.next() > .06) continue;
+    if (aggressive && board.length >= 3) {
+      const key = h[0] * 52 + h[1]; let cls = cache.get(key); if (cls === undefined) { cls = handClass(h, board); cache.set(key, cls); }
+      if ((cls === 'air') && rng.next() > rd.bluffy) continue;       // a bet usually means something
+    }
+    return h;
+  }
+  const i = rng.int(deck.length); let j = rng.int(deck.length - 1); if (j >= i) j++; return [deck[i], deck[j]];
+}
+function equity(hole, board, opps, rng, samples = 500) {
+  const known = new Set([...hole, ...board]);
+  const deck0 = []; for (let c = 0; c < 52; c++) if (!known.has(c)) deck0.push(c);
+  let w = 0; const cache = new Map();
+  for (let s = 0; s < samples; s++) {
+    const d = deck0.slice(); const hands = [];
+    for (const o of opps) { const h = sampleFor(d, o, rng, board, o.aggressive, cache); d.splice(d.indexOf(h[0]), 1); d.splice(d.indexOf(h[1]), 1); hands.push(h); }
+    const b = board.slice(); while (b.length < 5) { const k = rng.int(d.length); b.push(d[k]); d.splice(k, 1); }
+    const me = evaluate([...hole, ...b]); let best = -1; for (const h of hands) best = Math.max(best, evaluate([...h, ...b]));
+    w += me > best ? 1 : me === best ? .5 : 0;
+  }
+  return w / samples;
+}
+/** cards that would turn your hand into something strong on the next card */
+function outs(hole, board) {
+  if (board.length < 3 || board.length > 4) return null;
+  const now = handClass(hole, board); if (now === 'strong' || now === 'nuts') return null;
+  const known = new Set([...hole, ...board]); let n = 0;
+  for (let c = 0; c < 52; c++) if (!known.has(c)) { const cl = handClass(hole, [...board, c]); if (cl === 'strong' || cl === 'nuts') n++; }
+  return n;
+}
+function handWords(hole, board) {
+  if (board.length < 3) {
+    const [a, b] = hole.map(rank).sort((x, y) => y - x), suited = suit(hole[0]) === suit(hole[1]);
+    if (a === b) return `a pair of ${PLURAL(a)}`;
+    return `${RANK_WORD[a]}-${RANK_WORD[b]}${suited ? ' suited' : ''}`;
+  }
+  const cls = handClass(hole, board), cat = category(evaluate([...hole, ...board]));
+  const names = ['nothing yet', 'a pair', 'two pair', 'three of a kind', 'a straight', 'a flush', 'a full house', 'four of a kind', 'a straight flush'];
+  const d = drawInfo(hole, board);
+  let s = names[cat];
+  // the board's own hand, which everyone shares
+  if (cat >= 2 && category(evaluate(board)) === cat) return `${names[cat]}, but it's all on the board, so everyone has it (your cards only count as kickers)`;
+  if (cat === 1) { const br = Math.max(...board.map(rank)); const hr = hole.map(rank); if (hr[0] === hr[1] && hr[0] > br) s = `an overpair (${PLURAL(hr[0])})`; else if (hr.includes(br)) s = 'top pair'; else if (hr.some(r => board.some(c => rank(c) === r))) s = 'a middle or low pair'; else s = 'a pair on the board (not yours)'; }
+  if (cat === 0 && board.length < 5) { if (d.flushDraw) s = 'a flush draw'; else if (d.straight === 'oesd') s = 'an open-ended straight draw'; else if (d.straight === 'gutshot') s = 'a gutshot straight draw'; }
+  else if (board.length < 5 && cat <= 1 && (d.flushDraw || d.straight === 'oesd')) s += ` plus a ${d.flushDraw ? 'flush' : 'straight'} draw`;
+  return s + (cls === 'nuts' ? ' (a monster)' : '');
+}
+
+// ------------------------------------------------------------------ the review
+/**
+ * hand: { id, events, names, you: [c,c], board, shown, start }
+ * returns { steps: [{street, verb, verdict:'good'|'ok'|'leak', title, why, read, math, weight, kind}], summary }
+ */
+export function reviewHand(hand, tracker) {
+  const rng = new RNG(((hand.id ?? 1) * 2654435761) >>> 0);
+  const names = hand.names || {}, ev = hand.events || [], you = hand.you;
+  if (!you) return null;
+  const start = ev.find(e => e.type === 'hand_start');
+  const bb = start?.bb ?? 20, button = start?.button ?? 0;
+  const n = Object.keys(names).length;
+  const dealt = Object.keys(names).map(Number).filter(s => (start?.stacks?.[s] ?? 0) > 0);
+  const folded = new Set(); let board = []; let street = 'preflop';
+  const aggressors = new Set(), callersPre = new Set(); let raisedPre = 0; let streetAgg = null;
+  const steps = [];
+  // seats in the order they act after the flop (left of the button first)
+  const order = []; for (let k = 1; k <= n; k++) order.push((button + k) % n);
+  const ix = s => order.indexOf(s);
+  for (const e of ev) {
+    if (e.type === 'board') { board = e.board?.slice() ?? board; street = e.street; streetAgg = null; continue; }
+    if (e.type !== 'action') continue;
+    if (e.seat !== 0) {
+      if (e.action === 'fold') folded.add(e.seat);
+      if (e.action === 'bet' || e.action === 'raise') { aggressors.add(e.seat); streetAgg = e.seat; if (e.street === 'preflop') raisedPre++; }
+      if (e.action === 'call' && e.street === 'preflop') callersPre.add(e.seat);
+      continue;
+    }
+    // ---- one of your decisions
+    const toCall = e.toCallBefore ?? 0, pot = e.potBefore ?? 0;
+    const live = dealt.filter(s => s !== 0 && !folded.has(s));
+    // before the flop, what matters is who has put money in (raisers, then callers); everyone else will mostly fold
+    const pre = e.street === 'preflop';
+    let against = live;
+    if (pre) { const agg = live.filter(s => aggressors.has(s)); const callers = live.filter(s => callersPre.has(s)); against = agg.length ? agg : callers.length ? callers.slice(0, 2) : live.slice(0, 1); }
+    const opps = against.map(s => { const r = tracker.read(names[s]);
+      return { seat: s, name: names[s], range: pre ? (aggressors.has(s) ? Math.max(.08, r.pfr * 1.2) : callersPre.has(s) ? Math.max(.2, r.vpip) : 1) : (aggressors.has(s) ? Math.max(.12, r.pfr * 1.4) : Math.max(.2, r.vpip)), bluffy: r.bluffy, aggressive: !pre && streetAgg === s }; });
+    if (!opps.length) continue;
+    const eq = equity(you, board, opps, rng);
+    const need = toCall > 0 ? toCall / (pot + toCall) : 0;
+    const potBB = (pot + toCall) / bb;
+    const weight = Math.min(3, .6 + potBB / 15);
+    const words = handWords(you, board);
+    const lastToAct = e.street !== 'preflop' && live.every(s => ix(s) < ix(0));
+    const action = e.action, amt = e.amount ?? 0, to = e.to ?? 0;
+    const villain = streetAgg != null && streetAgg !== 0 ? names[streetAgg] : null;
+    const read = villain ? tracker.describe(villain) : null;
+    const st = { street: e.street, verb: verbFor(e, bb), weight, read, eq, need, kind: '' };
+    const mathBase = `${toCall ? `Pot ${fmtBB(pot, bb)}, costs ${fmtBB(toCall, bb)} to call, so you needed to win ${pct(need)} of the time. ` : ''}Your estimated chance to win against the hands ${opps.length > 1 ? 'they' : opps[0].name} probably had: ${pct(eq)}.`;
+    st.math = mathBase;
+    const o = outs(you, board);
+    const outsTxt = o ? ` ${o} card${o === 1 ? '' : 's'} would make it a strong hand next card (${oneIn(o / (52 - 2 - board.length))}).` : '';
+
+    if (e.street === 'preflop') {
+      const p = preflopPct(you); const late = ix(0) >= n - 3; const opened = raisedPre > 0;
+      const topShare = Math.max(1, Math.round((1 - p) * 100));
+      const strengthTxt = p >= .5 ? `${words} is in the top ${topShare}% of starting hands` : `${words} is weaker than about ${Math.round(p < .5 ? (1 - p) * 100 : 0)}% of starting hands`;
+      if (action === 'fold') {
+        if (!opened && p >= .85) Object.assign(st, { verdict: 'leak', kind: 'fold_strong_pre', title: 'Folded a strong starting hand', why: `${cap(strengthTxt)}. Nobody had raised, so this was a hand to raise with, not fold.` });
+        else if (opened && eq >= need + .08 && p >= .7) Object.assign(st, { verdict: 'ok', kind: 'tight', title: 'A tight fold', why: `${cap(strengthTxt)}. Against ${villain ?? 'the raise'} you'd win ${oneIn(eq)}, and you only needed ${oneIn(need)} to call. Folding is safe, but you can play this one.` });
+        else Object.assign(st, { verdict: 'good', kind: 'fold_pre', title: 'Good fold', why: `${cap(strengthTxt)}${opened ? ', and someone had already raised' : ''}. Weak hands lose money over time, and folding them is most of good poker.` });
+      } else if (action === 'check') {
+        Object.assign(st, { verdict: 'good', kind: 'check_bb', title: 'Free look from the big blind', why: `Nobody raised, so you got to see the flop for free with ${words}.` });
+      } else if (action === 'call') {
+        if (!opened && toCall <= bb && p >= .8) Object.assign(st, { verdict: 'ok', kind: 'limp_strong', title: 'Just called with a strong hand', why: `${cap(strengthTxt)}. Raising here builds a bigger pot while you're ahead and thins out the field, so you play against fewer hands.` });
+        else if (opened && eq < need - .05) Object.assign(st, { verdict: weight > 1.2 ? 'leak' : 'ok', kind: 'call_loose_pre', title: 'Called a raise with a weak hand', why: `${cap(strengthTxt)}. Against the kind of hands that raise, you'd win ${oneIn(eq)}, but the price needed ${oneIn(need)}. Hands like this usually cost you chips after the flop.` });
+        else if (!opened && p < .4 && ix(0) < n - 2) Object.assign(st, { verdict: 'ok', kind: 'limp_weak', title: 'Played a weak hand', why: `${cap(strengthTxt)}. It's cheap now, but weak hands make second-best hands, which are the expensive ones.` });
+        else Object.assign(st, { verdict: 'good', kind: 'call_pre', title: 'Reasonable call', why: `${cap(strengthTxt)}${opened ? `, and the price was fair: you needed to win ${oneIn(need)} and you'd win ${oneIn(eq)}` : ''}.` });
+      } else {
+        if (p >= .55 || (late && p >= .4) || (action === 'raise' && to >= (start?.stacks?.[0] ?? 1e9) && p >= .7)) Object.assign(st, { verdict: 'good', kind: 'raise_pre', title: 'Good raise', why: `${cap(strengthTxt)}${late ? ' and you were in a late seat, which helps' : ''}. Raising with good hands wins the blinds now or builds a pot you're likely to win.` });
+        else Object.assign(st, { verdict: weight > 1.5 ? 'leak' : 'ok', kind: 'raise_loose_pre', title: 'A loose raise', why: `${cap(strengthTxt)}${late ? '' : ', from an early seat with players still to act behind you'}. This works only if they fold a lot; when they call, you're usually behind.` });
+      }
+    } else {
+      const fair = 1 / (opps.length + 1);                    // your share if everyone were equal
+      const strong = eq >= Math.max(.62, fair + .15), decent = eq >= fair + .03;
+      const drawOuts = o ?? 0;
+      const multi = opps.length > 1 ? ` against ${opps.length} players` : '';
+      if (action === 'fold') {
+        if (eq >= need + .1 && toCall > 0) Object.assign(st, { verdict: weight > 1 ? 'leak' : 'ok', kind: 'fold_good_odds', title: 'Folded when the price was right', why: `With ${words}, you'd win ${oneIn(eq)}${multi}, and you only needed to win ${oneIn(need)} to make the call pay.${outsTxt}` });
+        else Object.assign(st, { verdict: 'good', kind: 'fold_post', title: 'Good fold', why: `With ${words}, you'd win only ${oneIn(eq)}, and you needed ${oneIn(need)} to call. Letting this one go saves chips.${outsTxt}` });
+      } else if (action === 'call') {
+        if (eq < need - .08) Object.assign(st, { verdict: weight > .9 ? 'leak' : 'ok', kind: 'call_no_odds', title: 'Called without the odds', why: `With ${words}, you'd win ${oneIn(eq)}${multi}, but the bet needed you to win ${oneIn(need)}. Calls like this lose money over time, even when they sometimes work.${outsTxt}` });
+        else if (strong && lastToAct === false && e.street !== 'river') Object.assign(st, { verdict: 'ok', kind: 'call_strong', title: 'Just called with a strong hand', why: `You'd win ${oneIn(eq)} with ${words}. A raise here charges their weaker hands and draws more.` });
+        else Object.assign(st, { verdict: 'good', kind: 'call_post', title: 'Good call', why: `With ${words}, you'd win ${oneIn(eq)}, and you only needed ${oneIn(need)}.${outsTxt}` });
+      } else if (action === 'check') {
+        if (strong && eq >= .7 && (lastToAct || e.street === 'river')) Object.assign(st, { verdict: weight > 1 ? 'leak' : 'ok', kind: 'missed_value', title: 'Checked a strong hand', why: `With ${words}, you'd win ${oneIn(eq)}. Betting gets paid by worse hands; checking gave them a free card${e.street === 'river' ? ' (here: a free showdown)' : ''}.` });
+        else if (strong && !lastToAct) Object.assign(st, { verdict: 'ok', kind: 'check_strong', title: 'Checked a good hand', why: `With ${words} (you'd win ${oneIn(eq)}), leading with a bet is usually better than hoping someone else bets.` });
+        else if (decent) Object.assign(st, { verdict: 'good', kind: 'check', title: 'Sensible check', why: `With ${words}, you'd win ${oneIn(eq)}${multi}: probably ahead, but not by much. Checking keeps the pot a size you're comfortable with.${outsTxt}` });
+        else Object.assign(st, { verdict: 'good', kind: 'check', title: 'Sensible check', why: `With ${words}, you'd win ${oneIn(eq)}${multi}. Checking keeps the pot small when you're not sure you're ahead.${outsTxt}` });
+      } else {
+        const size = amt / Math.max(1, pot), sizeTxt = size >= 1.2 ? 'an overbet' : size >= .6 ? 'a big bet' : size >= .35 ? 'a medium bet' : 'a small bet';
+        const fr = opps.reduce((a, x) => a * tracker.read(x.name).foldRate, 1);
+        if (strong) Object.assign(st, { verdict: 'good', kind: 'value_bet', title: 'Good value bet', why: `You'd win ${oneIn(eq)} with ${words}, so betting makes worse hands pay. ${size < .35 && eq > .8 ? 'You could even bet bigger.' : ''}` });
+        else if (decent) Object.assign(st, { verdict: 'good', kind: 'bet_ok', title: 'Fine bet', why: `With ${words} you'd win ${oneIn(eq)}. ${sizeTxt[0].toUpperCase() + sizeTxt.slice(1)} with a decent hand protects it from draws and can get called by worse.` });
+        else if (drawOuts >= 8 && e.street !== 'river') Object.assign(st, { verdict: 'good', kind: 'semibluff', title: 'Good semi-bluff', why: `You weren't ahead yet (${oneIn(eq)} to win), but with ${words} you had ${drawOuts} cards to improve. Betting can win the pot now, and you can still hit if they call.` });
+        else if (fr >= .5 && opps.length === 1) Object.assign(st, { verdict: 'good', kind: 'bluff_ok', title: 'Reasonable bluff', why: `You were behind (${oneIn(eq)} to win), but ${opps[0].name} has folded to bets ${pct(fr)} of the time tonight, so pressure can work.` });
+        else Object.assign(st, { verdict: weight > 1 ? 'leak' : 'ok', kind: 'bluff_bad', title: opps.length > 1 ? 'Bluffed into several players' : 'A bluff against someone who calls', why: `With ${words} you'd win only ${oneIn(eq)}. ${opps.length > 1 ? 'Bluffs rarely get several players to fold at once.' : `${opps[0].name} doesn't fold much (${pct(fr)} of the time tonight), so bluffing them usually costs chips.`}` });
+      }
+    }
+    if (!st.verdict) continue;
+    steps.push(st);
+  }
+  return { steps, summary: summarize(steps, hand) };
+}
+const cap = s => s[0].toUpperCase() + s.slice(1);
+const fmtBB = (v, bb) => `${+(v / bb).toFixed(1)} big blinds`;
+function verbFor(e, bb) {
+  const a = e.action, x = +(e.amount / bb).toFixed(1), t = +(e.to / bb).toFixed(1);
+  const st = e.street[0].toUpperCase() + e.street.slice(1);
+  return `${st}: you ${a === 'fold' ? 'folded' : a === 'check' ? 'checked' : a === 'call' ? `called ${x} BB` : a === 'bet' ? `bet ${x} BB` : `raised to ${t} BB`}${e.allin ? ' (all-in)' : ''}`;
+}
+const TIPS = {
+  fold_strong_pre: 'Raise your best starting hands every time nobody has raised yet.',
+  call_loose_pre: 'Against a raise, play fewer hands: keep the ones that are clearly strong or that can make big hands cheaply (small pairs, suited aces).',
+  limp_strong: 'With a strong starting hand, raise instead of just calling.',
+  raise_loose_pre: 'Save raises from early seats for better hands; loosen up only when you\'re one of the last to act.',
+  fold_good_odds: 'Before folding to a bet, compare "how often do I need to win?" with "how often will I win?". Small bets need very little.',
+  call_no_odds: 'Before calling, ask how often you\'d need to win. A bet of half the pot needs you to win 1 time in 4; a pot-sized bet needs 1 in 3.',
+  missed_value: 'When you\'re very likely ahead, bet. Worse hands will often pay you.',
+  bluff_bad: 'Bluff the players who fold, not the ones who call. Tonight\'s stats tell you who is who.',
+  call_strong: 'With a strong hand early in the hand, raising makes draws and weaker hands pay more.',
+  check_strong: 'With a good hand, bet first instead of waiting for someone else to.',
+};
+function summarize(steps, hand) {
+  if (!steps.length) return { line: 'You didn\'t have a decision to make this hand.' };
+  const leaks = steps.filter(s => s.verdict === 'leak').sort((a, b) => b.weight - a.weight);
+  const oks = steps.filter(s => s.verdict === 'ok').sort((a, b) => b.weight - a.weight);
+  const goods = steps.filter(s => s.verdict === 'good').sort((a, b) => b.weight - a.weight);
+  const worst = leaks[0] ?? oks[0];
+  const best = goods.find(s => !['fold_pre', 'check_bb', 'check'].includes(s.kind)) ?? null;
+  const grade = leaks.length ? 'Room to improve' : oks.length ? 'Mostly solid' : 'Well played';
+  return { grade, best: best && best !== worst ? best.title : null, leak: worst?.title ?? null, tip: worst ? TIPS[worst.kind] ?? null : null };
+}
+
+/** patterns across the night, once there's enough to go on */
+export function sessionPatterns(tracker) {
+  const y = tracker.you, out = [];
+  if (y.dealt >= 15) {
+    const v = y.vpip / y.dealt;
+    if (v > .4) out.push(`You've played ${y.vpip} of ${y.dealt} hands (${pct(v)}). Solid players play about 20 to 30%; the hands you're adding are the ones that lose.`);
+    else if (v < .14) out.push(`You've played only ${y.vpip} of ${y.dealt} hands (${pct(v)}). That's very tight: you can open up a little from the last seats before the button.`);
+    else out.push(`You've played ${y.vpip} of ${y.dealt} hands (${pct(v)}), a healthy amount.`);
+  }
+  const c = y.verdicts;
+  const named = { call_no_odds: 'called without the odds', missed_value: 'checked a strong hand you could have bet', call_loose_pre: 'called a raise with a weak starting hand', bluff_bad: 'bluffed someone who doesn\'t fold', fold_good_odds: 'folded when the price was right' };
+  const top = Object.entries(c).filter(([k, v]) => named[k] && v >= 2).sort((a, b) => b[1] - a[1]).slice(0, 2);
+  for (const [k, v] of top) out.push(`You've ${named[k]} ${v} times tonight.`);
+  return out;
+}
+export function tallyReview(tracker, review) {
+  if (!review) return;
+  tracker.you.reviewed++;
+  for (const s of review.steps) if (s.verdict !== 'good') tracker.you.verdicts[s.kind] = (tracker.you.verdicts[s.kind] ?? 0) + 1;
+}
+export { cardTxt };

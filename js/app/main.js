@@ -9,6 +9,7 @@ import { RANKS, rank, suit, describeHand, whyWon } from '../engine/cards.js';
 import { sfx, unlockAudio, setSound } from './sound.js';
 import { SessionTracker, pickMoments, storyHand, sessionStats, replaySteps } from './recap.js';
 import { attachHaptics, setHaptics } from './haptics.js';
+import { CoachTracker, reviewHand, tallyReview, sessionPatterns, cardTxt } from './coach.js';
 
 const $ = id => document.getElementById(id);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -58,7 +59,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 window.addEventListener('pagehide', () => checkpoint());
 setInterval(() => { if (typeof sit !== 'undefined' && sit && ui?.busy) checkpoint(); }, 4000);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const VERSION = 'v2.18.1';
+const VERSION = 'v2.19.1';
 const READ_LABEL = { bluffs_big: 'bluff with big bets', always_stabs: 'bet whenever checked to', folds_to_pressure: 'fold under pressure', calls_everything: 'call everything', raise_means_monster: 'only raise with monsters', big_means_strong: 'bet big when strong', snap_is_weak: 'act fast when weak', tight_player: 'only play premium hands' };
 
 const game = new Game();
@@ -126,7 +127,7 @@ function renderLobby() {
   // settings
   $('set-difficulty').value = S.difficulty; $('difficulty-label').textContent = difficultyName(S.difficulty);
   $('set-seven').checked = S.sevenDeuce; $('set-blinds').checked = S.risingBlinds; $('set-testing').checked = S.testing;
-  $('set-autodeal').checked = S.autoDeal; $('set-large').checked = !!S.largeText; document.body.classList.toggle('large', !!S.largeText); $('set-dealer').checked = !!S.showDealer; $('set-sound').checked = S.sound !== false; $('set-haptics').checked = S.haptics === true; $('set-talk').value = S.talk ?? 'quiet'; $('set-speed').value = S.speed; $('set-name').value = S.humanName;
+  $('set-autodeal').checked = S.autoDeal; $('set-large').checked = !!S.largeText; document.body.classList.toggle('large', !!S.largeText); $('set-dealer').checked = !!S.showDealer; $('set-sound').checked = S.sound !== false; $('set-haptics').checked = S.haptics === true; $('set-coach').checked = !!S.coach; $('set-talk').value = S.talk ?? 'quiet'; $('set-speed').value = S.speed; $('set-name').value = S.humanName;
   const c = game.s.career;
   $('career').innerHTML = `Hands played: ${c.hands.toLocaleString()}<br>Net result: ${money(c.net)}<br>Tournaments: ${c.tourneys} (cashed ${c.cashes}, won ${c.wins})<br>Stakes from ${BACKER.name}: ${game.backer.stakes}${game.backer.owed ? ` (still owe ${money(game.backer.owed)})` : ''}<br>Players you know: ${game.s.roster.filter(r => r.relations?.[S.humanName]).length}`;
   log.count().then(n => { $('log-count').textContent = `${n} entries`; });
@@ -220,6 +221,8 @@ function bindLobby() {
   $('set-autodeal').onchange = e => { S.autoDeal = e.target.checked; game.save(); };
   document.querySelectorAll('#pre-row .pre').forEach(b => b.onclick = () => { ui.pre = ui.pre === b.dataset.pre ? null : b.dataset.pre; updatePre(); });
   $('set-talk').onchange = e => { S.talk = e.target.value; if (sit) sit.director.level = S.talk; game.save(); };
+  $('set-coach').onchange = e => { S.coach = e.target.checked; game.save(); };
+  $('btn-coach').onclick = () => showCoach();
   $('set-haptics').onchange = e => { S.haptics = e.target.checked; setHaptics(S.haptics); game.save(); };
   $('last-recap').onclick = () => showRecap(game.s.lastRecap);
   $('set-sound').onchange = e => { S.sound = e.target.checked; setSound(S.sound); game.save(); if (S.sound) { unlockAudio(); sfx.chips(3); } };
@@ -272,7 +275,7 @@ function startSitting(mode, cfg) {
     return;
   }
   sit.director.fmt = c => (mode === 'tourney' ? chipsFmt(c) : money(c));
-  ui = { session: new SessionTracker({ mode, label: mode === 'cash' ? cfg.label ?? '' : 'Level ' + (cfg.level ?? '') }), mode, potBase: 0, bets: {}, hands: [], logLines: [], handId: null, busy: false, leaveAfter: false, waiting: null, handOver: true, folded: new Set() };
+  ui = { coach: new CoachTracker(), session: new SessionTracker({ mode, label: mode === 'cash' ? cfg.label ?? '' : 'Level ' + (cfg.level ?? '') }), mode, potBase: 0, bets: {}, hands: [], logLines: [], handId: null, busy: false, leaveAfter: false, waiting: null, handOver: true, folded: new Set() };
   sit.table.listeners.push(ev => ui.queue.push(ev));
   ui.queue = [];
   $('lobby').classList.add('hidden'); $('table-screen').classList.remove('hidden');
@@ -636,7 +639,7 @@ async function animate(ev) {
       break;
     }
     case 'hand_end':
-      if (ui.cur) { ui.cur.holes = Object.fromEntries(Object.entries(sit.table.hole || {}).map(([k, v]) => [k, v.slice()])); ui.cur.board = sit.table.board.slice(); ui.cur.end = ev.stacks.slice(); ui.hands.push(ui.cur); try { ui.session.add(ui.cur, ui.cur.events); } catch (e) { console.warn('recap', e); } if (ui.hands.length > 40) ui.hands.shift(); ui.cur = null; }
+      if (ui.cur) { ui.cur.holes = Object.fromEntries(Object.entries(sit.table.hole || {}).map(([k, v]) => [k, v.slice()])); ui.cur.board = sit.table.board.slice(); ui.cur.end = ev.stacks.slice(); ui.hands.push(ui.cur); try { ui.session.add(ui.cur, ui.cur.events); } catch (e) { console.warn('recap', e); } try { ui.coach.add(ui.cur); ui.lastCoachHand = ui.cur; if (game.settings.coach) { const r = reviewHand(ui.cur, ui.coach); ui.cur.review = r; tallyReview(ui.coach, r); } } catch (e) { console.warn('coach', e); } if (ui.hands.length > 40) ui.hands.shift(); ui.cur = null; }
       ui.handOver = true; ui.fast = false; $('ffwd').classList.add('hidden');
       updateStacks(ev.stacks);
       break;
@@ -691,7 +694,7 @@ function usePre(view) {
 function hideControls() { $('pre-row')?.classList.add('hidden'); $('quick').classList.add('hidden'); $('action-row').classList.add('hidden'); $('bet-panel').classList.add('hidden'); $('showmuck').classList.add('hidden'); }
 function showBetween(on) {
   $('between').classList.toggle('hidden', !on);
-  if (on) { hideControls(); $('btn-deal').textContent = ui.leaveAfter ? 'Leave table' : 'Deal next hand'; attachHaptics(); }
+  if (on) { hideControls(); $('btn-deal').textContent = ui.leaveAfter ? 'Leave table' : 'Deal next hand'; $('btn-coach').classList.toggle('hidden', !(game.settings.coach && ui.lastCoachHand?.review?.steps?.length)); attachHaptics(); }
 }
 function showControls(view) {
   diag.progress();
@@ -884,6 +887,25 @@ function leaveTable() {
   const msg = sit.mode === 'cash' ? `<h2>${r.net >= 0 ? 'Up ' + money(r.net) : 'Down ' + money(-r.net)}</h2><p>You cashed out ${money(r.cashOut)}.${r.backerPaid ? ` ${BACKER.name} took his half: ${money(r.backerPaid)}.` : ''} Bankroll: ${money(game.bankroll)}.</p>` : '';
   if (rc) saveRecap(rc, msg ? (r.net >= 0 ? 'Up ' + money(r.net) : 'Down ' + money(-r.net)) : '');
   backToLobby(); if (msg) modal(msg + (rc ? `<button class="btn primary" data-act="recap">How the night went</button><button class="btn" data-act="ok">OK</button>` : `<button class="btn primary" data-act="ok">OK</button>`), { recap: () => showRecap(game.s.lastRecap) });
+}
+// ---- the coach: a plain-language review of your decisions in the hand that just finished
+function showCoach(hand = ui?.lastCoachHand) {
+  const r = hand?.review; if (!r) return;
+  const cards = cs => cs.map(c => cardHTML(c)).join('');
+  const icon = { good: '✓', ok: '~', leak: '✗' }, label = { good: 'Good', ok: 'Could be better', leak: 'Costly' };
+  const net = (hand.end?.[0] ?? 0) - (hand.start?.[0] ?? 0);
+  const steps = r.steps.map(st => `<div class="co-step ${st.verdict}">
+      <div class="co-head"><span class="co-ic">${icon[st.verdict]}</span><div><div class="co-verb">${esc(st.verb)}</div><div class="co-title">${esc(st.title)} <span class="co-tag">${label[st.verdict]}</span></div></div></div>
+      <p class="co-why">${esc(st.why)}</p>${st.read ? `<p class="co-read">${esc(st.read)}</p>` : ''}
+      <details class="co-math"><summary>Show the math</summary><p>${esc(st.math)}</p></details></div>`).join('');
+  const sum = r.summary, pats = sessionPatterns(ui.coach);
+  modal(`<button class="modal-x" data-act="close" aria-label="Close">✕</button><div class="eyebrow">Coach · hand #${hand.id}</div><h2>${esc(sum.grade ?? 'Your hand')}</h2>
+    <div class="co-cards"><span class="co-lbl">You</span>${cards(hand.you)}${hand.board?.length ? `<span class="co-lbl">Board</span>${cards(hand.board)}` : ''}</div>
+    <p class="small muted">${net > 0 ? `You won ${fmt(net)}.` : net < 0 ? `You lost ${fmt(-net)}.` : 'You broke even.'} The coach judges each decision on what you knew at the time, not on how the cards fell.</p>
+    <div class="co-list">${steps}</div>
+    ${sum.best || sum.leak ? `<div class="co-sum">${sum.best ? `<div><b>Best moment:</b> ${esc(sum.best)}</div>` : ''}${sum.leak ? `<div><b>Biggest leak:</b> ${esc(sum.leak)}</div>` : ''}${sum.tip ? `<div class="co-tip">💡 ${esc(sum.tip)}</div>` : ''}</div>` : ''}
+    ${pats.length ? `<div class="co-night"><div class="eyebrow">Tonight so far</div>${pats.map(x => `<p>${esc(x)}</p>`).join('')}</div>` : ''}
+    <button class="btn primary wide" data-act="close" style="margin-top:12px">Got it</button>`, {});
 }
 // cash: you busted everyone who sat down tonight and nobody is left to come in
 function cleanedOut() {

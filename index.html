@@ -66,6 +66,7 @@
       <label class="toggle"><span>Sounds<small>Cards, chips and a soft chime when it's your turn</small></span><input type="checkbox" id="set-sound"></label>
       <label class="toggle"><span>Table talk<small>Quiet: players only speak when they have something real to say</small></span>
         <select id="set-talk"><option value="off">Off</option><option value="quiet">Quiet</option><option value="normal">Normal</option><option value="chatty">Chatty</option></select></label>
+      <label class="toggle"><span>Coach<small>After each hand, a Coach button reviews your decisions: what worked, what didn't, and why</small></span><input type="checkbox" id="set-coach"></label>
       <label class="toggle"><span>Haptics<small>A light tick on your iPhone when you tap Fold, Call, Raise or Deal</small></span><input type="checkbox" id="set-haptics"></label>
       <label class="toggle"><span>Larger text<small>Bigger names, amounts and log text</small></span><input type="checkbox" id="set-large"></label>
       <label class="toggle"><span>Show the dealer<small>A dealer standing behind the table</small></span><input type="checkbox" id="set-dealer"></label>
@@ -147,6 +148,7 @@
           </div>
         </div>
         <div class="between hidden" id="between">
+          <button class="btn coach-btn hidden" id="btn-coach">Coach ›</button>
           <button class="btn primary wide" id="btn-deal">Deal next hand</button>
         </div>
         <div class="between hidden" id="showmuck">
