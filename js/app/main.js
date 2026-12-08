@@ -9,7 +9,7 @@ import { RANKS, rank, suit, describeHand, whyWon } from '../engine/cards.js';
 import { sfx, unlockAudio, setSound } from './sound.js';
 import { SessionTracker, pickMoments, storyHand, sessionStats, replaySteps } from './recap.js';
 import { attachHaptics, setHaptics } from './haptics.js';
-import { CoachTracker, reviewHand, tallyReview, sessionPatterns, cardTxt } from './coach.js';
+import { CoachTracker, reviewHand, tallyReview, sessionPatterns, cardTxt, isRoutine, describeShown } from './coach.js';
 
 const $ = id => document.getElementById(id);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -59,7 +59,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 window.addEventListener('pagehide', () => checkpoint());
 setInterval(() => { if (typeof sit !== 'undefined' && sit && ui?.busy) checkpoint(); }, 4000);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const VERSION = 'v2.19.4';
+const VERSION = 'v2.20.0';
 const READ_LABEL = { bluffs_big: 'bluff with big bets', always_stabs: 'bet whenever checked to', folds_to_pressure: 'fold under pressure', calls_everything: 'call everything', raise_means_monster: 'only raise with monsters', big_means_strong: 'bet big when strong', snap_is_weak: 'act fast when weak', tight_player: 'only play premium hands' };
 
 const game = new Game();
@@ -895,17 +895,21 @@ function leaveTable() {
 function showCoach(hand = ui?.lastCoachHand) {
   const r = hand?.review; if (!r) return;
   const cards = cs => cs.map(c => cardHTML(c)).join('');
-  const icon = { good: '✓', ok: '~', leak: '✗' }, label = { good: 'Good', ok: 'Could be better', leak: 'Costly' };
+  const icon = { good: '✓', tune: '✓', ok: '~', leak: '✗' }, label = { good: 'Good', tune: 'Good, could be sharper', ok: 'Could be better', leak: 'Costly' };
   const net = (hand.end?.[0] ?? 0) - (hand.start?.[0] ?? 0);
-  const steps = r.steps.map(st => `<div class="co-step ${st.verdict}">
+  const routine = r.steps.filter(isRoutine), real = r.steps.filter(st => !isRoutine(st));
+  const steps = real.map(st => `<div class="co-step ${st.verdict}">
       <div class="co-head"><span class="co-ic">${icon[st.verdict]}</span><div><div class="co-verb">${esc(st.verb)}</div><div class="co-title">${esc(st.title)} <span class="co-tag">${label[st.verdict]}</span></div></div></div>
-      <p class="co-why">${esc(st.why)}</p>${st.read ? `<p class="co-read">${esc(st.read)}</p>` : ''}
+      <p class="co-why">${esc(st.why)}</p>${(st.tune ?? []).map(t => `<p class="co-tune">💡 ${esc(t)}</p>`).join('')}${st.read ? `<p class="co-read">${esc(st.read)}</p>` : ''}
       <details class="co-math"><summary>Show the math</summary><p>${esc(st.math)}</p></details></div>`).join('');
   const sum = r.summary, pats = sessionPatterns(ui.coach);
-  modal(`<button class="modal-x" data-act="close" aria-label="Close">✕</button><div class="eyebrow">Coach · hand #${hand.id}</div><h2>${esc(sum.grade ?? 'Your hand')}</h2>
+  const routineTxt = routine.length && real.length ? `<p class="co-routine">${routine.map(st => esc(st.why)).join(' ')}</p>` : '';
+  const outcome = describeShown(hand);
+  modal(`<button class="modal-x" data-act="close" aria-label="Close">✕</button><div class="eyebrow">Coach · hand #${hand.id} · ${net > 0 ? `won ${fmt(net)}` : net < 0 ? `lost ${fmt(-net)}` : 'even'}</div><h2>${esc(sum.grade ?? 'Your hand')}</h2>
     <div class="co-cards"><span class="co-lbl">You</span>${cards(hand.you)}${hand.board?.length ? `<span class="co-lbl">Board</span>${cards(hand.board)}` : ''}</div>
-    <p class="small muted">${net > 0 ? `You won ${fmt(net)}.` : net < 0 ? `You lost ${fmt(-net)}.` : 'You broke even.'} The coach judges each decision on what you knew at the time, not on how the cards fell.</p>
-    <div class="co-list">${steps}</div>
+    ${sum.line && !real.length ? `<p class="co-why" style="margin-left:0">${esc(sum.line)}</p>` : ''}
+    <div class="co-list">${steps}</div>${routineTxt}
+    ${outcome ? `<p class="co-outcome">${esc(outcome)}</p>` : ''}
     ${sum.best || sum.leak ? `<div class="co-sum">${sum.best ? `<div><b>Best moment:</b> ${esc(sum.best)}</div>` : ''}${sum.leak ? `<div><b>Biggest leak:</b> ${esc(sum.leak)}</div>` : ''}${sum.tip ? `<div class="co-tip">💡 ${esc(sum.tip)}</div>` : ''}</div>` : ''}
     ${pats.length ? `<div class="co-night"><div class="eyebrow">Tonight so far</div>${pats.map(x => `<p>${esc(x)}</p>`).join('')}</div>` : ''}
     <button class="btn primary wide" data-act="close" style="margin-top:12px">Got it</button>`, {});
