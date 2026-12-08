@@ -106,3 +106,27 @@ For rooms, use this style line instead (start a new chat): *Painted, realistic, 
 
 **R12. The Championship** — The final table: cameras, crowd, a mountain of cash.
 
+
+## Aliens for The Far Table (7 portraits + 1 room)
+
+Start a NEW chat for these, because they need their own style line.
+
+**Alien style line:** Painted, realistic portrait in a rich cinematic style, like a high-end poker video game character card, but the subject is a strange alien creature, not a human. Head and shoulders (or the whole creature if it has no shoulders), centered, looking toward the viewer. Lit by soft teal and violet light from above, dark background with faint stars and a few softly blurred glowing lights. Charming and a little funny, never scary or gross. Square image. No text, no logos, no frame, no playing cards in the picture.
+
+**A1. Zorbl:** A cheerful, translucent green blob of jelly with one enormous friendly eye in the middle and a wide wobbly smile. Small bubbles float inside its body. Looks delighted to be here and slightly too eager.
+
+**A2. Vex-9:** A sleek chrome insect-like being with four glowing cyan eyes, two small mandibles and thin antennae with lights on the tips. Polished metal plates like armour. Calm, precise, faintly menacing in a polite way.
+
+**A3. Mother Quill:** A tall, ancient bird-like creature with a crest of long colourful feathers (orange, gold, red), a curved golden beak and wise, patient amber eyes. Feathers faded with age. Wrapped in a simple dark shawl. Looks as if she has been waiting a thousand years.
+
+**A4. Grumblo:** A creature made of warm, rounded brown and grey stones stacked into a body, with small nervous eyes peeking out between two rocks and a worried mouth. Tiny pebbles crumbling off one shoulder. Visibly anxious.
+
+**A5. Ssiri:** A slender purple serpent creature with shimmering scales and large yellow eyes with hypnotic spiral pupils, a forked tongue just showing. Elegant and smug, as if it already knows how the hand ends.
+
+**A6. Pip-Pip-Pip:** Three small round fuzzy creatures (pink, peach and lavender) huddled together as one, each with two big shiny eyes and a tiny mouth. One looks excited, one looks annoyed, one looks confused.
+
+**A7. The Hum:** A floating, glowing jellyfish-like being made of soft blue light, with a bell-shaped body and long trailing tendrils that fade into sparkles. A gentle bright core in the middle instead of a face. Serene and mysterious.
+
+**R-Far. The Far Table (room):** A poker room aboard a strange alien vessel: a round table with violet felt and a teal-lit rail, glowing chips that hum faintly, curved windows showing a nebula and two moons, odd plants in glass domes. Warm but otherworldly. Empty of characters. Wide image, no text.
+
+When the pictures are done, upload them and say "alien portraits". I'll put them in the game, replacing the drawn ones.
