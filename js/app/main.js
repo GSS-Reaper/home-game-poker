@@ -58,7 +58,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 window.addEventListener('pagehide', () => checkpoint());
 setInterval(() => { if (typeof sit !== 'undefined' && sit && ui?.busy) checkpoint(); }, 4000);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const VERSION = 'v2.18.0';
+const VERSION = 'v2.18.1';
 const READ_LABEL = { bluffs_big: 'bluff with big bets', always_stabs: 'bet whenever checked to', folds_to_pressure: 'fold under pressure', calls_everything: 'call everything', raise_means_monster: 'only raise with monsters', big_means_strong: 'bet big when strong', snap_is_weak: 'act fast when weak', tight_player: 'only play premium hands' };
 
 const game = new Game();
@@ -69,7 +69,16 @@ function faceHTML(nameKey, look, size) { const src = ART.portraits[nameKey]; ret
 function setRoomPhoto(venue) { const el = $('room-photo'); const src = ART.rooms[venue.id]; if (src) { el.style.backgroundImage = `url("${src}")`; el.classList.add('on'); } else el.classList.remove('on'); }
 const log = new Log();
 const recovered = log.recoverCheckpoint();
-if (recovered?.hand) setTimeout(() => toast('The hand that was cut off last time was saved to the logs'), 1500);   // a hand that was cut off last time (app froze or was closed mid-hand) goes into the logs
+// (only mention it if something actually went wrong; closing the app mid-hand is normal)
+if (recovered?.hand && recovered.trouble?.length) setTimeout(() => toast('Something went wrong last time; the details were saved to the logs'), 1500);
+// iOS 26 home-screen bug: the window is shorter than the screen (by about the status bar's height) and the strip below is covered
+function checkWindow() {
+  const standalone = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
+  const short = standalone && screen.height - window.innerHeight > 30 && screen.height > screen.width;
+  document.body.classList.toggle('short-window', short);
+  diag.window = [window.innerHeight, screen.height];
+}
+checkWindow(); window.addEventListener('resize', () => setTimeout(checkWindow, 50));   // a hand that was cut off last time (app froze or was closed mid-hand) goes into the logs
 let sit = null;              // current Sitting
 let ui = null;               // per-sitting UI state
 

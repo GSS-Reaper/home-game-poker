@@ -417,8 +417,9 @@ button:disabled .haptic-overlay { pointer-events: none; }
 .seat.empty .face { background: #0005; box-shadow: 0 0 0 1.5px #ffffff22 inset; } .seat.empty .plate .name { opacity: .45; font-weight: 500; }
 .secret-note { background: #0c1a18; border: 1px solid #3fd1b455; border-radius: 12px; padding: 10px 12px; color: #bdf3e6; }
 
-/* iOS home-screen app: fixed full-screen layers can come out short by the status-bar height (iOS 26 bug), leaving a strip at the bottom */
-@media (display-mode: standalone) { .screen { bottom: auto; height: 100lvh; } }
+/* iOS 26 home-screen bug: the app is given a window shorter than the screen, and iOS covers the strip below it.
+   The home-indicator space then sits outside the app, so don't leave it empty a second time. */
+body.short-window { --safe-bot: 0px; }
 html { background: #0d0b0a; }
 /* the Far Table card in the Tournaments list */
 .item.far-card { background: radial-gradient(ellipse at 20% 0%, #3fd1b422, transparent 60%), radial-gradient(ellipse at 90% 100%, #b45cff2a, transparent 60%), var(--panel); border-color: #3fd1b455; }

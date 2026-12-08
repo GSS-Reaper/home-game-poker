@@ -11,11 +11,28 @@ import { Relation } from './relations.js';
 import { decide as decideCore } from './decision.js';
 import { learnFromHand, socialCopy, betweenSessions } from './learning.js';
 import { thinkTime, Speaker, actionLine } from './expression.js';
+import { alienLines } from '../app/aliens.js';
 import { handClass } from './perception.js';
 
 const clamp = (x, lo = 0, hi = 1) => Math.max(lo, Math.min(hi, x));
 
 /** showdown strength of a hand on a given board: 'strong' (two pair+), 'medium' (top pair/overpair), 'weak' */
+// what someone says when you show a hand you didn't have to
+const SHOW_LINES = {
+  bluff_me_hot: ['You had NOTHING?', 'Oh, come on. I folded a pair to that.', 'Unbelievable. I\'m calling you next time, {you}.', 'Don\'t show me that.', 'Nice. Real nice. I\'ll remember that.'],
+  bluff_me_cool: ['Okay, you got me. Well played.', 'Ha. Fair enough.', 'Noted, {you}. Noted.', 'That\'s going in the book.'],
+  bluff_other: ['Ha! Gutsy.', 'Bold, {you}. Very bold.', 'Oh, that\'s just mean.', 'Somebody\'s feeling brave.'],
+  strong_me: ['Good fold, then.', 'Knew it. I knew it.', 'Thanks for showing. Saves me wondering.', 'See? I can lay one down.'],
+  strong_other: ['Why show that?', 'Nice hand.', 'We believe you, {you}.', 'Rubbing it in, huh?'],
+  medium_me: ['Huh. I had you beat, probably.', 'With that? Really?'], medium_other: ['Interesting choice to show.', 'Huh. Okay.'],
+};
+function showReaction(ap, r) {
+  if (ap.char.voice === 'alien') { const pool = alienLines(ap.name, r.kind === 'bluff' && r.me ? 'got_bluffed' : r.kind === 'strong' ? 'adapt_tight_player' : 'call_curious'); return pool.length ? ap.rng.pick(pool).replace('{you}', ap.humanName) : null; }
+  const hot = ap.traits.ego * ap.traits.volatility > .25;
+  const key = r.kind === 'bluff' ? (r.me ? (hot ? 'bluff_me_hot' : 'bluff_me_cool') : 'bluff_other') : r.kind + (r.me ? '_me' : '_other');
+  const pool = SHOW_LINES[key] ?? SHOW_LINES.medium_other;
+  return ap.rng.pick(pool).replace('{you}', ap.humanName);
+}
 export function strengthOn(hole, board) {
   if (board.length < 3) return null;
   const cat = category(evaluate([...hole, ...board]));
@@ -137,6 +154,11 @@ export class AP {
     this.pending = [];
     const level = this.director?.level ?? 'normal';
     if (level === 'off') return null;
+    // reacting to a hand you chose to show: always worth a line, from the one player it mattered to most
+    if (this.showReact && this.director?._showBest?.name === this.name) {
+      const t = showReaction(this, this.showReact);
+      if (t) { this.director.heard?.(t); return t; }
+    }
     // pilot characters: only remarks built from true facts about tonight and your history; otherwise silence
     if (PILOT.has(this.name)) {
       if (this.director && !this.director.allow(2)) return null;
@@ -245,6 +267,19 @@ export class AP {
     const board = ev.board || [];
     const meIn = !h.folded.has(me);
     const winners = Object.entries(ev.net || {}).filter(([, v]) => v > 0).map(([k]) => +k);
+    // you showed cards you didn't have to: the player most involved gets first say (one reaction per hand, see tableTalk)
+    this.showReact = null;
+    const youS = this.humanSeat;
+    if (youS >= 0 && h.shownVoluntary[youS] && h.known[youS] && this.director) {
+      const st = strengthOn(h.known[youS], board.length >= 3 ? board : []) ?? 'weak';
+      const foldedPost = h.myActs.some(a => a.kind === 'fold' && a.street !== 'preflop');
+      const foldedAny = h.myActs.some(a => a.kind === 'fold');
+      const kind = st === 'weak' || st === 'air' ? 'bluff' : st === 'medium' ? 'medium' : 'strong';
+      const score = (foldedPost ? 3 : foldedAny ? 1 : 0) + this.traits.chattiness + this.rng.next() * .5;
+      this.showReact = { kind, me: foldedPost, score };
+      const d = this.director; if (d._showHand !== this.handNo) { d._showHand = this.handNo; d._showBest = null; }
+      if (!d._showBest || score > d._showBest.score) d._showBest = { name: this.name, score };
+    }
 
     // ---------- preflop tendencies, once per hand per attended opponent
     for (const sStr of Object.keys(this.seatNames)) {
