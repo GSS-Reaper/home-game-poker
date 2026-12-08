@@ -8,8 +8,19 @@ import { sfx, unlockAudio, setSound } from './sound.js';
 
 const $ = id => document.getElementById(id);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+// freeze monitor: notices when the app stops ticking (or a step runs long) and notes what it was doing,
+// plus where your recent taps landed, so a "the app froze" flag shows exactly what happened
+const diag = {
+  phase: 'starting', stalls: [], taps: [], lastTick: performance.now(), hiddenAt: -1e9,
+  note(kind, ms, phase = this.phase) { const e = { kind: 'stall', what: kind, ms: Math.round(ms), phase, nowPhase: this.phase, hand: ui?.handId ?? null, at: Date.now() }; this.stalls.push(e); if (this.stalls.length > 20) this.stalls.shift(); try { log.put(e); } catch {} },
+  slow(what, t0) { const ms = performance.now() - t0; if (ms > 800) this.note(what + ' took long', ms); },
+  recentTaps() { const now = performance.now(); return this.taps.filter(t => now - t[0] < 90000).map(t => [Math.round((t[0] - now) / 1000) + 's', t[1]]); },
+};
+setInterval(() => { const now = performance.now(), gap = now - diag.lastTick; diag.lastTick = now; if (gap > 2500 && now - diag.hiddenAt > gap + 1000 && document.visibilityState === 'visible') diag.note('app stopped responding', gap, diag.tickPhase); diag.tickPhase = diag.phase; }, 500);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') diag.hiddenAt = performance.now(); });
+document.addEventListener('pointerdown', e => { const t = e.target, el = t.closest?.('[id]'); diag.taps.push([performance.now(), (t.tagName || '').toLowerCase() + (el ? '#' + el.id : '') + (typeof t.className === 'string' && t.className ? '.' + t.className.split(' ')[0] : '')]); if (diag.taps.length > 25) diag.taps.shift(); }, { capture: true, passive: true });
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const VERSION = 'v2.9.9';
+const VERSION = 'v2.10.0';
 const READ_LABEL = { bluffs_big: 'bluff with big bets', always_stabs: 'bet whenever checked to', folds_to_pressure: 'fold under pressure', calls_everything: 'call everything', raise_means_monster: 'only raise with monsters', big_means_strong: 'bet big when strong', snap_is_weak: 'act fast when weak', tight_player: 'only play premium hands' };
 
 const game = new Game();
@@ -343,8 +354,10 @@ function startHand() {
 
 async function step(answer) {
   let r;
+  const t0 = performance.now(); diag.phase = 'players deciding';
   try { r = ui.gen.next(answer); }
   catch (e) { console.error(e); log.flag('bug', 'engine error: ' + e.message, { stack: String(e.stack).slice(0, 800) }); toast('Something went wrong in that hand; it was logged.'); ui.busy = false; showBetween(true); return; }
+  diag.slow('players deciding', t0);
   await drain();
   if (r.done) return handFinished(r.value);
   const q = r.value;
@@ -357,6 +370,7 @@ async function drain() {
 }
 
 async function animate(ev) {
+  diag.phase = 'animating ' + ev.type;
   const t = sit.table, S = game.settings;
   if (ev.type !== 'hand_start') log.event(ev);
   switch (ev.type) {
@@ -480,7 +494,7 @@ async function handFinished(hid) {
   }
   const net = sit.table.stacks[0] - (ui.startStacks?.[0] ?? 0);
   log.endHand({ board: sit.table.board, humanNet: net, stacks: sit.table.stacks.slice(), blinds: [sit.table.sb, sit.table.bb], mode: sit.mode, opponents: sit.aps.map(a => ({ name: a.name, mood: a.affect.summary(), tilt: +a.affect.tilt.toFixed(2) })) });
-  sit.afterHand({ startStacks: ui.startStacks });
+  { const t1 = performance.now(); diag.phase = 'after-hand learning + save'; sit.afterHand({ startStacks: ui.startStacks }); diag.slow('after-hand learning + save', t1); diag.phase = 'between hands'; }
   setBlindsLabel();
   showBetween(true);
   if (game.settings.autoDeal && !ui.leaveAfter) { await sleep(2200 * spd()); if (!ui.busy && !$('between').classList.contains('hidden')) nextHand(); }
@@ -494,6 +508,7 @@ function showBetween(on) {
   if (on) { hideControls(); $('btn-deal').textContent = ui.leaveAfter ? 'Leave table' : 'Deal next hand'; }
 }
 function showControls(view) {
+  diag.phase = 'your turn';
   curView = view; decideStart = performance.now(); sfx.turn();
   seatEl(0).classList.add('acting');
   showBetween(false);
@@ -656,7 +671,7 @@ function bindControls() {
   $('flag-cancel').onclick = closeSheets;
   $('flag-save').onclick = () => {
     const kind = $('sheet-flag').dataset.kind, text = $('flag-text').value.trim();
-    log.flag(kind, text, { hand: ui?.handId, street: sit?.table?.street, inHand: ui?.busy, stacks: sit?.table?.stacks?.slice(), board: sit?.table?.board?.slice(), lastLog: ui?.logLines?.slice(-12).map(l => l.replace(/<[^>]+>/g, '')) });
+    log.flag(kind, text, { hand: ui?.handId, street: sit?.table?.street, inHand: ui?.busy, phase: diag.phase, taps: diag.recentTaps(), stalls: diag.stalls.slice(-5), stacks: sit?.table?.stacks?.slice(), board: sit?.table?.board?.slice(), lastLog: ui?.logLines?.slice(-12).map(l => l.replace(/<[^>]+>/g, '')) });
     closeSheets(); toast('Flag saved. Thanks — I\'ll look at it.');
   };
   $('scrim').onclick = closeSheets;
