@@ -443,11 +443,18 @@ export class AP {
     const m = this.models[name], r = this.relations[name];
     if (!m) return { name, label: 'no read yet', reads: [], hands: 0 };
     const pct = x => Math.round(100 * x);
-    const reads = m.validated().map(k => HYPOTHESES[k].label);
+    let keys = m.validated();
+    // "only plays premium hands" + "calls everything" is a real kind of player, said as one thought
+    if (keys.includes('tight_player') && keys.includes('calls_everything')) keys = keys.filter(k => k !== 'tight_player' && k !== 'calls_everything').concat('tight_sticky');
+    // a read and a number that disagree (e.g. "only plays premium hands" but "plays 60% of hands"): show only the read
+    const hideVpip = keys.includes('tight_player') || keys.includes('tight_sticky');
+    const hideFold = keys.includes('calls_everything') || keys.includes('folds_to_pressure') || keys.includes('tight_sticky');
+    const hideBluff = keys.includes('bluffs_big') || keys.includes('big_means_strong');
+    const reads = keys.map(k => k === 'tight_sticky' ? 'plays few hands, but once in, rarely folds' : HYPOTHESES[k].label);
     const lean = [];
-    if (m.ev('bluff') > 1.5) lean.push(`thinks you bluff about ${pct(m.get('bluff'))}% of the time`);
-    if (m.ev('vpip') > 6) lean.push(`thinks you play ${pct(m.get('vpip'))}% of hands`);
-    if (m.ev('foldToBet') > 3) lean.push(`thinks you fold to a bet ${pct(m.get('foldToBet'))}% of the time`);
+    if (m.ev('bluff') > 1.5 && !hideBluff) lean.push(`thinks you bluff about ${pct(m.get('bluff'))}% of the time`);
+    if (m.ev('vpip') > 6 && !hideVpip) lean.push(`thinks you play ${pct(m.get('vpip'))}% of hands`);
+    if (m.ev('foldToBet') > 3 && !hideFold) lean.push(`thinks you fold to a bet ${pct(m.get('foldToBet'))}% of the time`);
     if (m.ev('stab') > 2) lean.push(`thinks you bet ${pct(m.get('stab'))}% of the time when checked to`);
     const mems = this.memory.episodes.filter(e => e.who === name).sort((a, b) => this.memory.activation(b) - this.memory.activation(a)).slice(0, 3)
       .map(e => ({ kind: e.kind, hand: e.hand, potBB: e.potBB, vivid: e.defining, luck: e.tag === 'luck', read: e.detail?.read }));

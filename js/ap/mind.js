@@ -20,6 +20,12 @@ export const HYPOTHESES = {
   tight_player:        { label: 'only plays premium hands', exploit: { stealMore: .12, respect: .08 } },
 };
 
+// reads that can't both be true of the same person: a player holds one or the other, never both at once
+export const CONFLICTS = [
+  ['folds_to_pressure', 'calls_everything'], ['bluffs_big', 'big_means_strong'], ['bluffs_big', 'raise_means_monster'],
+];
+const conflictsWith = k => CONFLICTS.filter(p => p.includes(k)).map(p => p[0] === k ? p[1] : p[0]);
+
 class Belief {
   constructor(prior, n0) { this.prior = prior; this.n0 = n0; this.a = prior * n0; this.b = (1 - prior) * n0; this.n = 0; }
   get mean() { return this.a / (this.a + this.b); }
@@ -66,6 +72,10 @@ export class OpponentModel {
     // high-closure players accept a read early (0.6) and drop it reluctantly; open-minded ones need more (0.85)
     const thr = .85 - .25 * ap.traits.closure;
     if (!h.validated && h.n >= 3 && h.s >= thr) {
+      // a new read that contradicts one already held: the stronger of the two wins
+      const rivals = conflictsWith(key).filter(k => this.hyp[k]?.validated);
+      if (rivals.some(k => this.hyp[k].s >= h.s)) return;
+      for (const k of rivals) this.hyp[k].validated = false;
       const active = Object.values(this.hyp).filter(x => x.validated).length;
       if (active < ap.traits.hypCapacity) h.validated = true;
       else {
@@ -75,7 +85,11 @@ export class OpponentModel {
       }
     } else if (h.validated && h.s < thr - .2 - .2 * ap.traits.closure) h.validated = false;
   }
-  validated() { return Object.entries(this.hyp).filter(([, h]) => h.validated).map(([k]) => k); }
+  validated() {
+    // (older saves may still hold both sides of a contradiction: keep the stronger one)
+    const v = Object.entries(this.hyp).filter(([, h]) => h.validated).map(([k]) => k);
+    return v.filter(k => !conflictsWith(k).some(o => v.includes(o) && this.hyp[o].s > this.hyp[k].s));
+  }
   has(k) { return !!this.hyp[k]?.validated; }
 
   /** read a bet size using this opponent's own showdown history (Miller: the gap is the tell) */
@@ -96,6 +110,7 @@ export class OpponentModel {
 
   label() {
     const v = this.validated();
+    if (v.includes('tight_player') && v.includes('calls_everything')) return 'tight but stubborn';
     if (v.includes('bluffs_big')) return 'bluffer';
     if (v.includes('calls_everything')) return 'calling station';
     if (v.includes('always_stabs')) return 'always betting';

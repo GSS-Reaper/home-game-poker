@@ -59,7 +59,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 window.addEventListener('pagehide', () => checkpoint());
 setInterval(() => { if (typeof sit !== 'undefined' && sit && ui?.busy) checkpoint(); }, 4000);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const VERSION = 'v2.19.1';
+const VERSION = 'v2.19.2';
 const READ_LABEL = { bluffs_big: 'bluff with big bets', always_stabs: 'bet whenever checked to', folds_to_pressure: 'fold under pressure', calls_everything: 'call everything', raise_means_monster: 'only raise with monsters', big_means_strong: 'bet big when strong', snap_is_weak: 'act fast when weak', tight_player: 'only play premium hands' };
 
 const game = new Game();
@@ -1080,7 +1080,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:' && !window.cl
 function captureRecap() {
   const tr = ui?.session; if (!tr || tr.hands.filter(h => h.dealt).length < 3) return null;
   const hn = game.settings.humanName;
-  const PHRASE = { bluffer: 'has you down as a bluffer', 'calling station': 'thinks you never fold', 'always betting': 'says you bet every time it\'s checked to you',
+  const PHRASE = { bluffer: 'has you down as a bluffer', 'tight but stubborn': 'thinks you play few hands but never let go of them', 'calling station': 'thinks you never fold', 'always betting': 'says you bet every time it\'s checked to you',
     'easy to push around': 'thinks you fold too easily', tight: 'thinks you only play big hands', loose: 'thinks you play too many hands', aggressive: 'finds you aggressive' };
   const opinions = sit.aps.map(a => {
     const o = a.opinionOf(hn); const bits = [];
