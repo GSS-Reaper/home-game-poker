@@ -25,6 +25,8 @@ export const VENUES = [
     wall: 'linear-gradient(#1b2433,#2c3a52 60%,#0d1118)', floor: '#14110e', felt: '#1d3a46', rail: '#8a6a48', light: '#ffe2b8', ink: '#f2f4f8', dealerVest: '#111', chipRim: '#f0e6d2' },
   { id: 'spaceship', name: 'The Mothership', blurb: 'Champions from every planet, one table, light-years from home.',
     wall: 'radial-gradient(ellipse at 50% 20%,#3b6cff44,transparent 60%), linear-gradient(#060814,#101a3a)', floor: '#05060c', felt: '#1a1f4a', rail: '#9aa7c2', light: '#b8d4ff', ink: '#eef4ff', dealerVest: '#0b0e1c', chipRim: '#bfe0ff' },
+  { id: 'far', name: 'The Far Table', blurb: 'Nobody remembers the drive here. The chips hum faintly.', secret: true,
+    wall: 'radial-gradient(ellipse at 30% 20%,#3fd1b433,transparent 55%), radial-gradient(ellipse at 80% 70%,#b45cff33,transparent 55%), linear-gradient(#04030a,#120a24)', floor: '#05030b', felt: '#3a1f5c', rail: '#1d6b63', light: '#b9fff0', ink: '#effffb', dealerVest: '#0a0614', chipRim: '#bdf3e6' },
 ];
 
 export const venueById = id => VENUES.find(v => v.id === id) ?? VENUES[0];

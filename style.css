@@ -420,3 +420,8 @@ button:disabled .haptic-overlay { pointer-events: none; }
 /* iOS home-screen app: fixed full-screen layers can come out short by the status-bar height (iOS 26 bug), leaving a strip at the bottom */
 @media (display-mode: standalone) { .screen { bottom: auto; height: 100lvh; } }
 html { background: #0d0b0a; }
+/* the Far Table card in the Tournaments list */
+.item.far-card { background: radial-gradient(ellipse at 20% 0%, #3fd1b422, transparent 60%), radial-gradient(ellipse at 90% 100%, #b45cff2a, transparent 60%), var(--panel); border-color: #3fd1b455; }
+.item.far-card .title { color: #bdf3e6; letter-spacing: .02em; }
+.far-rung { display: grid; place-items: center; overflow: hidden; box-shadow: 0 0 0 3px #1d6b63, 0 0 14px #3fd1b455 !important; }
+.far-rung svg { width: 100%; height: 100%; }

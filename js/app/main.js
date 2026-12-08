@@ -1,7 +1,9 @@
 // The app: lobby, table, animations, your controls, logs and flags.
 import { Game, Sitting, CASH_STAKES, LADDER, money, chipsFmt, BLIND_LEVELS, HANDS_PER_LEVEL, BACKER, BANKROLL_MULT } from './game.js';
 import { Log } from './log.js';
-import { portrait, dealerPortrait } from './portrait.js';
+import { portrait as humanPortrait, dealerPortrait } from './portrait.js';
+import { alienPortrait, ALIENS, FAR_TABLE } from './aliens.js';
+const portrait = (look, size, opts) => look?.alien ? alienPortrait(look, size) : humanPortrait(look, size, opts);
 import { venueById, applyVenue, VENUES } from './venues.js';
 import { RANKS, rank, suit, describeHand, whyWon } from '../engine/cards.js';
 import { sfx, unlockAudio, setSound } from './sound.js';
@@ -56,7 +58,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 window.addEventListener('pagehide', () => checkpoint());
 setInterval(() => { if (typeof sit !== 'undefined' && sit && ui?.busy) checkpoint(); }, 4000);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const VERSION = 'v2.17.1';
+const VERSION = 'v2.18.0';
 const READ_LABEL = { bluffs_big: 'bluff with big bets', always_stabs: 'bet whenever checked to', folds_to_pressure: 'fold under pressure', calls_everything: 'call everything', raise_means_monster: 'only raise with monsters', big_means_strong: 'bet big when strong', snap_is_weak: 'act fast when weak', tight_player: 'only play premium hands' };
 
 const game = new Game();
@@ -105,6 +107,13 @@ function renderLobby() {
         ${open && !ok ? `<div class="sub warn">Needs a ${money(game.needFor(L.buyIn))} bankroll to enter</div>` : ''}</div>
       <div class="right">${!open || !ok ? '<span class="badge">🔒</span>' : '<span class="badge">Play ›</span>'}</div></button>`;
   }).join('');
+  if (game.s.secret?.aliens) {
+    const F = game.farLevel(), wins = game.s.secret.farWins ?? 0;
+    $('ladder').insertAdjacentHTML('afterbegin', `<button class="item far-card" data-level="far">
+      <div class="rung far-rung">${alienPortrait({ alien: 'jelly', hue: 200 }, 44)}</div>
+      <div class="grow"><div class="title">${FAR_TABLE.name}</div><div class="sub">By invitation · free entry · 1st ${money(F.prizes[0])} · 2nd ${money(F.prizes[1])}</div>
+      <div class="sub">Not from around here${wins ? ` · won ${wins}×` : ''}</div></div><div class="right"><span class="badge">Play ›</span></div></button>`);
+  }
   // settings
   $('set-difficulty').value = S.difficulty; $('difficulty-label').textContent = difficultyName(S.difficulty);
   $('set-seven').checked = S.sevenDeuce; $('set-blinds').checked = S.risingBlinds; $('set-testing').checked = S.testing;
@@ -188,7 +197,7 @@ function bindLobby() {
     if (t.dataset.tab === 'players') artReady.then(renderPlayers);
   });
   $('stakes').onclick = e => { const b = e.target.closest('[data-stake]'); if (b && !b.disabled) startSitting('cash', { stake: CASH_STAKES.find(s => s.id === b.dataset.stake) }); };
-  $('ladder').onclick = e => { const b = e.target.closest('[data-level]'); if (b && !b.disabled) confirmTourney(+b.dataset.level); };
+  $('ladder').onclick = e => { const b = e.target.closest('[data-level]'); if (b && !b.disabled) b.dataset.level === 'far' ? confirmFar() : confirmTourney(+b.dataset.level); };
   $('players').onclick = e => { const b = e.target.closest('[data-name]'); if (b) openLobbyPlayer(b.dataset.name); };
   $('btn-backer').onclick = () => { const o = game.takeStake(); if (o) { renderLobby(); toast(`${BACKER.name} stakes you ${money(o.amount)}. Don't make him regret it.`); } };
   $('btn-backer-no').onclick = () => { backerDismissed = true; renderBacker(); };
@@ -219,6 +228,13 @@ function bindLobby() {
     <button class="btn danger-outline" data-act="yes">Erase everything</button><button class="btn" data-act="no">Cancel</button>`, { yes: () => { game.reset(); renderLobby(); } });
 }
 
+function confirmFar() {
+  const F = game.farLevel(), seen = game.s.aliens?.length ? ' They remember you.' : '';
+  modal(`<div class="eyebrow">Secret tournament</div><h2>${FAR_TABLE.name}</h2><p>${FAR_TABLE.blurb}${seen}</p>
+    <p>Six players, ${chipsFmt(1500)} chips each. No buy-in: the card was the invitation.<br>1st wins ${money(F.prizes[0])} · 2nd wins ${money(F.prizes[1])}.</p>
+    <button class="btn primary" data-act="go">Take a seat</button><button class="btn" data-act="no">Not tonight</button>`,
+  { go: () => startSitting('tourney', { level: 'far' }) });
+}
 function confirmTourney(level) {
   const L = LADDER[level - 1];
   modal(`<div class="eyebrow">Level ${L.level} · ${esc(VENUES[L.level - 1].name)}</div><h2>${money(L.buyIn)} tournament</h2>
@@ -898,8 +914,8 @@ function finishTourney() {
   const lvl = sit.level.level;
   if (rc) saveRecap(rc, r.place === 1 ? 'Won the tournament' : `Finished ${ordinal(r.place)}`);
   backToLobby();
-  const unlockedNew = r.place <= 2 && r.unlocked > lvl;
-  modal(`<div class="eyebrow">${esc(VENUES[lvl - 1].name)}</div><h2>${r.place === 1 ? 'You won the tournament!' : `You finished ${ordinal(r.place)}`}</h2>
+  const unlockedNew = !r.far && r.place <= 2 && r.unlocked > lvl;
+  modal(`<div class="eyebrow">${esc(r.far ? FAR_TABLE.name : VENUES[lvl - 1].name)}</div><h2>${r.place === 1 ? (r.far ? 'You beat them all. Every one of them.' : 'You won the tournament!') : `You finished ${ordinal(r.place)}`}</h2>
     <p>${r.prize ? `Prize: ${money(r.prize)}.` : `${esc(winnerName)} won it.`}${r.backerPaid ? ` ${BACKER.name} took his half: ${money(r.backerPaid)}.` : ''} Bankroll: ${money(game.bankroll)}.${unlockedNew ? `<br><b>Level ${r.unlocked} unlocked.</b>` : ''}</p>
     <div class="standings">${standings.map(x => `<div class="st-row ${x.seat === 0 ? 'me' : ''}"><span class="st-place">${ordinal(x.place)}</span><span class="st-face">${x.seat ? faceHTML(x.name, x.look, 30) : youFace()}</span><span class="st-name">${esc(x.seat === 0 ? 'You' : x.name)}</span><span class="st-prize">${x.prize ? money(x.prize) : ''}</span></div>`).join('')}</div>
     ${rc ? '<button class="btn primary" data-act="recap">How the night went</button><button class="btn" data-act="ok">OK</button>' : '<button class="btn primary" data-act="ok">OK</button>'}`, { recap: () => showRecap(game.s.lastRecap) });
@@ -1007,7 +1023,7 @@ if (game.s.current) {
   };
   if (snap && snap.names?.length === 5 && cur.mode === 'tourney' && snap.stacks[0] <= 0) artReady.then(() => resumeSitting(snap));   // you were already out: show the result
   else if (snap && snap.names?.length === 5) {
-    const what = cur.mode === 'cash' ? `your ${esc(CASH_STAKES.find(x => x.id === snap.stakeId)?.label ?? '')} cash game (stack ${money(snap.stacks[0])})` : `your level ${snap.level} tournament (${chipsFmt(snap.stacks[0])} chips)`;
+    const what = cur.mode === 'cash' ? `your ${esc(CASH_STAKES.find(x => x.id === snap.stakeId)?.label ?? '')} cash game (stack ${money(snap.stacks[0])})` : `${snap.level === 'far' ? 'your game at The Far Table' : `your level ${snap.level} tournament`} (${chipsFmt(snap.stacks[0])} chips)`;
     modal(`<h2>Welcome back</h2><p>You were in the middle of ${what}. Pick up where you left off?</p>
       <button class="btn primary" data-act="resume">Resume</button><button class="btn" data-act="leave">${cur.mode === 'cash' ? 'Cash out' : 'Leave (forfeit)'}</button>`, {
       resume: () => artReady.then(() => resumeSitting(snap)),

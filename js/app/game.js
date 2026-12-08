@@ -6,6 +6,7 @@ import { defaultRoster, newcomer, pickTable, makeCharacter, ARCHETYPES, EXTRAS }
 import { AP } from '../ap/player.js';
 import { Director } from '../ap/expression.js';
 import { VENUES, venueForBankroll } from './venues.js';
+import { ALIENS } from './aliens.js';
 
 const KEY = 'hgp.v2.state';
 export const CASH_STAKES = [
@@ -85,6 +86,7 @@ export class Game {
     return rec.models || rec.memory ? AP.from(rec, opts) : new AP(rec.char, opts);
   }
   saveAP(ap) {
+    if (ap.char.alien) { const list = this.alienRecords(), k = list.findIndex(r => r.char.name === ap.name); list[k >= 0 ? k : list.length] = ap.toJSON(); return; }
     const i = this.s.roster.findIndex(r => r.char.name === ap.name);
     const j = ap.toJSON();
     if (i >= 0) this.s.roster[i] = j; else this.s.roster.push(j);
@@ -124,6 +126,21 @@ export class Game {
     return picked.map(c => this.s.roster.find(r => r.char.name === c.name));
   }
 
+  // ------------------------------------------------------------ the Far Table (secret)
+  /** free entry by invitation; prizes scale with how far up the ladder you are */
+  farLevel() {
+    const top = LADDER[Math.max(0, this.s.ladder.unlocked - 1)];
+    return { level: 'far', far: true, buyIn: 0, prizes: [top.buyIn * 4, top.buyIn * 2], skill: .6, venue: 'far' };
+  }
+  alienRecords() {
+    const have = (this.s.aliens ??= []);
+    for (const a of ALIENS) if (!have.some(r => r.char.name === a.name)) {
+      const c = makeCharacter({ name: a.name, arch: a.arch, skill: a.skill, voice: 'alien', look: { alien: a.kind, hue: a.hue }, bio: a.blurb });
+      c.alien = true; c.archLabel = a.label; c.look = { alien: a.kind, hue: a.hue };
+      have.push({ char: c });
+    }
+    return have;
+  }
   // ------------------------------------------------------------ money
   canAfford(c) { return this.s.bankroll >= c; }
   /** bankroll rule: a buy-in can be at most a quarter of your bankroll */
@@ -172,13 +189,16 @@ export class Sitting {
     const hoursSince = game.s.lastPlayedAt ? (Date.now() - game.s.lastPlayedAt) / 3.6e6 : 24;
     let target, venueId;
     if (mode === 'cash') { target = .2 + .55 * S.difficulty; this.stake = cfg.stake; venueId = game.roomVenue().id; this.director.cash = true; this.director.bb = cfg.stake.bb; }
-    else { this.level = LADDER[cfg.level - 1]; target = this.level.skill; venueId = this.level.venue; }
+    else { this.level = cfg.level === 'far' ? game.farLevel() : LADDER[cfg.level - 1]; target = this.level.skill; venueId = this.level.venue; }
     this.venueId = venueId;
     this.target = target;
     const snap = cfg.resume || null;
     if (snap) venueId = this.venueId = snap.venueId;
-    if (!snap) game.rotate();
-    const recs = snap ? snap.names.map(n => game.s.roster.find(r => r.char.name === n)).filter(Boolean) : game.pickOpponents(target, 5);
+    if (!snap && cfg.level !== 'far') game.rotate();
+    const far = this.level?.far;
+    const pool = far ? game.alienRecords() : game.s.roster;
+    const recs = snap ? snap.names.map(n => pool.find(r => r.char.name === n)).filter(Boolean)
+      : far ? game.rng.sample(game.alienRecords(), 5) : game.pickOpponents(target, 5);
     if (snap && recs.length !== 5) throw new Error('could not find the same players to resume');
     this.aps = recs.map(r => game.apFromRecord(r, this.director));
     if (!snap) for (const ap of this.aps) ap.startSession(hoursSince);
@@ -347,7 +367,8 @@ export class Sitting {
       if (place <= 2 && g.s.ladder.unlocked === this.level.level) g.s.ladder.unlocked = Math.min(LADDER.length, this.level.level + 1);
       g.s.ladder.history.push({ level: this.level.level, place, prize, at: Date.now() });
       result = { place, prize, net: prize - this.level.buyIn, unlocked: g.s.ladder.unlocked };
-      result.backerPaid = g.repayFrom(prize, `Level ${this.level.level} tournament, ${place === 1 ? '1st' : '2nd'} place`);
+      result.backerPaid = g.repayFrom(prize, `${this.level.far ? 'The Far Table' : `Level ${this.level.level} tournament`}, ${place === 1 ? '1st' : '2nd'} place`);
+      if (this.level.far) { result.far = true; if (place === 1) (g.s.secret ??= {}).farWins = (g.s.secret.farWins ?? 0) + 1; }
     }
     for (const ap of this.aps) { ap.endSession(); g.saveAP(ap); }
     g.s.sessionCount++; g.s.current = null; g.s.lastPlayedAt = Date.now();

@@ -57,7 +57,7 @@ const L = {
   Ssiri: {
     greet: ['Sssit closer, {you}. Closer.', 'I have been waiting for you. Ssspecifically.'],
     strong: ['Look into the chipsss.', 'You will fold now. You are getting very sleepy.'], soft: ['Jussst a little.', 'Hardly anything at all. Hardly.'],
-    call: ['I'll sssee that.', 'Interesting. Interessssting.'], fold: ['Not worth the venom.'],
+    call: ['I’ll sssee that.', 'Interesting. Interessssting.'], fold: ['Not worth the venom.'],
     win: ['It was always going to be mine.', 'Ssso predictable.'], lose: ['...noted.', 'You will not do that twice.'],
     read: ['You blink when you are weak, {you}.'], any: ['Hssss.', 'The spiral sees all.'],
   },

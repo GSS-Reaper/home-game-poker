@@ -1,3 +1,4 @@
+import { alienLines } from '../app/aliens.js';
 // How an AP shows itself: think time (timing tells) and table talk (verbal tells + personality).
 // Report 3 #2/#3: rule-matched pre-written lines, priority tiers, cooldowns, shuffle-bags so
 // nothing repeats soon, one table-level "director" so the table never gets noisy.
@@ -76,6 +77,7 @@ export class Speaker {
     this.recentLines = [];
   }
   pool(sit) {
+    if (this.ap.char.voice === 'alien') return alienLines(this.ap.name, sit);   // the Far Table: their own lines only
     const s = BANK[sit]; if (!s) return [];
     const mine = s[this.ap.char.voice] || [];
     // mostly in their own voice; generic lines fill in
