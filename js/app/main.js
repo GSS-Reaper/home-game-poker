@@ -22,7 +22,7 @@ setInterval(() => { const now = performance.now(), gap = now - diag.lastTick; di
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') diag.hiddenAt = performance.now(); });
 document.addEventListener('pointerdown', e => { const t = e.target, el = t.closest?.('[id]'); diag.taps.push([performance.now(), (t.tagName || '').toLowerCase() + (el ? '#' + el.id : '') + (typeof t.className === 'string' && t.className ? '.' + t.className.split(' ')[0] : '')]); if (diag.taps.length > 25) diag.taps.shift(); }, { capture: true, passive: true });
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const VERSION = 'v2.15.1';
+const VERSION = 'v2.15.6';
 const READ_LABEL = { bluffs_big: 'bluff with big bets', always_stabs: 'bet whenever checked to', folds_to_pressure: 'fold under pressure', calls_everything: 'call everything', raise_means_monster: 'only raise with monsters', big_means_strong: 'bet big when strong', snap_is_weak: 'act fast when weak', tight_player: 'only play premium hands' };
 
 const game = new Game();
@@ -159,7 +159,7 @@ function confirmTourney(level) {
 // ======================================================================= table setup
 const SEAT_POS = [[50, 90], [10, 68], [10, 36], [27, 14], [73, 14], [90, 52]];   // % of the felt area
 const CENTER = [50, 47];
-const FRONT_POS = [[50, 70], [38, 68], [39, 38], [44, 29], [60, 31], [66, 69]];
+const FRONT_POS = [[50, 70], [36, 76], [29, 32], [49, 29], [70, 33], [68, 76]];
 const BET_POS = [[52, 75], [36, 72], [34, 35], [40, 34], [57, 35], [70, 62]];   // where each player's bet sits, clear of the board   // where shown cards sit, clear of the board
 const lerp = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
 
@@ -293,11 +293,12 @@ function seatCards(s, cards, show) {
 // more columns as they win (up to 4), fewer chips as they lose
 const STACK_COLS = ['#b3262a', '#23804a', '#1c1c1c', '#1f5fa8'];
 // each player's stack sits on the felt in front of them (bets go further in, toward the pot)
-const STACK_POS = [[32, 84], [23, 79], [26, 44], [25, 27], [76, 31], [82, 70]];
+// pixel offsets from each player's seat, so the stack stays clear of their name, their cards and the board on any phone
+const STACK_OFF = [[-72, -26], [46, 71], [16, 81], [50, 8], [-50, 8], [-28, 92]];
 function stackChips(s, v) {
-  const host = $('seats'); if (!host || !STACK_POS[s]) return;
+  const host = $('seats'); if (!host || !STACK_OFF[s]) return;
   let el = $('stackchips-' + s);
-  if (!el) { el = document.createElement('div'); el.className = 'stackchips'; el.id = 'stackchips-' + s; host.appendChild(el); const [x, y] = STACK_POS[s]; el.style.left = x + '%'; el.style.top = y + '%'; }
+  if (!el) { el = document.createElement('div'); el.className = 'stackchips'; el.id = 'stackchips-' + s; host.appendChild(el); const [x, y] = SEAT_POS[s], [dx, dy] = STACK_OFF[s]; el.style.left = `calc(${x}% + ${dx}px)`; el.style.top = `calc(${y}% + ${dy}px)`; }
   const ref = sit.mode === 'cash' ? (sit.stake?.buyIn ?? 100 * sit.table.bb) : (sit.startStack ?? 1500);
   const n = v > 0 ? Math.max(1, Math.min(32, Math.round(8 * v / ref))) : 0;
   if (el.dataset.n === String(n)) return;
@@ -404,6 +405,9 @@ async function drain() {
 
 async function animate(ev) {
   if (ev.type === 'hand_start') ui.pre = null;
+  // what each player has put in on this street, as shown so far, so the act-in-advance row knows if you face a bet
+  if (ev.type === 'hand_start' || ev.type === 'board') ui.streetTo = {};
+  else if ((ev.type === 'blind' || ev.type === 'action') && ev.action !== 'fold') (ui.streetTo ??= {})[ev.seat] = ev.to;
   queueMicrotask(updatePre);
   if (ui.cur && ev.type !== 'hand_start') { const { history, view, ...light } = ev; ui.cur.events.push(light); }
   diag.phase = 'animating ' + ev.type;
@@ -562,6 +566,9 @@ function updatePre() {
   el.classList.toggle('hidden', !show);
   if (!show && !curView) { /* keep the choice until it's used or the hand ends */ }
   for (const b of el.querySelectorAll('.pre')) b.classList.toggle('on', ui.pre === b.dataset.pre);
+  // once someone has bet, checking is no longer possible: the button just says Fold
+  const st = ui.streetTo ?? {}, facing = Math.max(0, ...Object.values(st)) > (st[0] ?? 0);
+  const fb = el.querySelector('.pre[data-pre=fold] .pl'); if (fb) fb.textContent = facing ? 'Fold' : 'Check/Fold';
   if (show) attachHaptics();
 }
 function usePre(view) {
@@ -661,6 +668,7 @@ function act(kind, to = 0) {
 let sliderValues = [];
 function openBetPanel() {
   const v = curView; if (!v) return;
+  $('bet-hand').innerHTML = (ui.cur?.you ?? []).map(c => cardHTML(c)).join('') + (v.board?.length ? '<span class="bh-gap"></span>' + v.board.map(c => cardHTML(c)).join('') : '');
   $('action-row').classList.add('hidden'); $('quick').classList.add('hidden'); $('bet-panel').classList.remove('hidden');
   const minTo = Math.min(v.minRaiseTo, v.maxTo), maxTo = v.maxTo;
   const potAfterCall = v.pot + v.toCall;
@@ -757,7 +765,7 @@ function bindControls() {
 function askShow(view, reason) {
   // nothing worth showing: everyone folded before the flop, or the pot is tiny — just muck and move on
   if (reason === 'won_uncontested' && (!view.board?.length || view.pot < 8 * view.bb)) { step(false); return; }
-  $('showmuck').classList.remove('hidden');
+  $('showmuck').classList.remove('hidden'); $('pre-row').classList.add('hidden');
   $('btn-show').textContent = reason === 'won_uncontested' ? 'Show my cards' : 'Show anyway';
 }
 
@@ -1079,3 +1087,10 @@ function explainLight(ev, W, L, loser) {
   const scope = [$('board'), $('front-' + ev.seat), ev.seat === 0 ? $('you-cards') : null].filter(Boolean);
   for (const el of scope) for (const c of el.querySelectorAll('.cardf[data-c]')) { const v = +c.dataset.c; c.classList.toggle('used', used.has(v)); c.classList.toggle('dim', !used.has(v)); }
 }
+
+// iOS 26 sometimes leaves the page shifted after the on-screen keyboard closes (e.g. after typing a bug note),
+// which cuts off the bottom buttons. Put the page back where it belongs whenever typing ends.
+function settleViewport() { if (window.scrollY || document.scrollingElement?.scrollTop) window.scrollTo(0, 0); }
+document.addEventListener('focusout', e => { if (e.target?.matches?.('input, textarea')) { setTimeout(settleViewport, 60); setTimeout(settleViewport, 400); } });
+window.visualViewport?.addEventListener('resize', () => setTimeout(settleViewport, 60));
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') setTimeout(settleViewport, 60); });
