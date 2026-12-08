@@ -34,7 +34,14 @@
   "Sal": "images/portraits/sal.jpg",
   "Carla": "images/portraits/carla.jpg",
   "Maya": "images/portraits/maya.jpg",
-  "Lucy": "images/portraits/lucy.jpg"
+  "Lucy": "images/portraits/lucy.jpg",
+  "Vex-9": "images/portraits/vex9.jpg",
+  "The Hum": "images/portraits/thehum.jpg",
+  "Zorbl": "images/portraits/zorbl.jpg",
+  "Pip-Pip-Pip": "images/portraits/pippippip.jpg",
+  "Grumblo": "images/portraits/grumblo.jpg",
+  "Ssiri": "images/portraits/ssiri.jpg",
+  "Mother Quill": "images/portraits/motherquill.jpg"
  },
  "rooms": {
   "kitchen": "images/rooms/kitchen.jpg",
@@ -48,7 +55,8 @@
   "spaceship": "images/rooms/spaceship.jpg",
   "penthouse": "images/rooms/penthouse.jpg",
   "yacht": "images/rooms/yacht.jpg",
-  "garage": "images/rooms/garage.jpg"
+  "garage": "images/rooms/garage.jpg",
+  "far": "images/rooms/far.jpg"
  },
  "dealers": [
   "images/portraits/dealer-m-full.jpg",

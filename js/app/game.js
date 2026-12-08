@@ -139,6 +139,7 @@ export class Game {
       c.alien = true; c.archLabel = a.label; c.look = { alien: a.kind, hue: a.hue };
       have.push({ char: c });
     }
+    for (const r of have) { const a = ALIENS.find(x => x.name === r.char.name); if (a) r.char.archLabel = a.label; }   // keep labels current
     return have;
   }
   // ------------------------------------------------------------ money

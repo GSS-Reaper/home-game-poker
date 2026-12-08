@@ -18,7 +18,7 @@ export const ALIENS = [
     blurb: 'A pile of warm stones that grinds audibly when worried. Worried often.' },
   { name: 'Ssiri', kind: 'serpent', hue: 285, arch: 'lagfish', skill: .66, label: 'Hypnotic bluffer',
     blurb: 'Purple scales, spiral eyes, a voice like silk on glass. Bets as if the outcome were already decided.' },
-  { name: 'Pip-Pip-Pip', kind: 'trio', hue: 330, arch: 'gambler', skill: .3, label: 'Three of them, one stack',
+  { name: 'Pip-Pip-Pip', kind: 'trio', hue: 330, arch: 'gambler', skill: .3, label: 'Three in one',
     blurb: 'Three fuzzy orbs who share one chip stack and never agree. Usually agree to go all-in.' },
   { name: 'The Hum', kind: 'jelly', hue: 220, arch: 'thinker', skill: .78, label: 'Floating chord',
     blurb: 'A drifting bell of light that speaks in tones. Somehow you always understand it.' },

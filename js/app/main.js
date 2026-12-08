@@ -59,7 +59,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 window.addEventListener('pagehide', () => checkpoint());
 setInterval(() => { if (typeof sit !== 'undefined' && sit && ui?.busy) checkpoint(); }, 4000);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const VERSION = 'v2.19.2';
+const VERSION = 'v2.19.3';
 const READ_LABEL = { bluffs_big: 'bluff with big bets', always_stabs: 'bet whenever checked to', folds_to_pressure: 'fold under pressure', calls_everything: 'call everything', raise_means_monster: 'only raise with monsters', big_means_strong: 'bet big when strong', snap_is_weak: 'act fast when weak', tight_player: 'only play premium hands' };
 
 const game = new Game();
@@ -120,7 +120,7 @@ function renderLobby() {
   if (game.s.secret?.aliens) {
     const F = game.farLevel(), wins = game.s.secret.farWins ?? 0;
     $('ladder').insertAdjacentHTML('afterbegin', `<button class="item far-card" data-level="far">
-      <div class="rung far-rung">${alienPortrait({ alien: 'jelly', hue: 200 }, 44)}</div>
+      <div class="rung far-rung">${ART.portraits['The Hum'] ? `<img src="${esc(ART.portraits['The Hum'])}" alt="">` : alienPortrait({ alien: 'jelly', hue: 200 }, 44)}</div>
       <div class="grow"><div class="title">${FAR_TABLE.name}</div><div class="sub">By invitation · free entry · 1st ${money(F.prizes[0])} · 2nd ${money(F.prizes[1])}</div>
       <div class="sub">Not from around here${wins ? ` · won ${wins}×` : ''}</div></div><div class="right"><span class="badge">Play ›</span></div></button>`);
   }
@@ -337,7 +337,7 @@ function buildSeats() {
       <div class="cards mini ${i === 3 ? 'right' : i === 4 ? 'left' : x > 50 ? 'right' : 'left'}"></div>
       <div class="plate"><div class="name">${esc(p.name)}</div><div class="stack"></div>${ap && S.testing ? `<div class="type">${esc(ap.char.archLabel)}</div>` : ''}</div>
     </div>`;
-  }).join('') + `<div class="btn-dealer" id="dbtn">D</div>`;
+  }).join('') + `<div class="btn-dealer" id="dbtn" style="display:none">D</div>`;
   document.querySelectorAll('.seat').forEach(el => el.onclick = () => { const s = +el.dataset.seat; if (s > 0 && !el.classList.contains('empty')) openPlayer(s); });
   $('fx').innerHTML = '';
   updateStacks(sit.table.stacks);
