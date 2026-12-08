@@ -442,3 +442,4 @@ html { background: #0d0b0a; }
 .modal-card { max-height: 100%; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
 .co-list { max-height: none; overflow: visible; }
 .far-rung img { width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
+.coach-log { width: 100%; margin: 4px 0 10px; border-color: #8fd19e66; color: #bfe8c9; }

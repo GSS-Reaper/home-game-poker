@@ -43,7 +43,7 @@ export const money = c => {
 };
 export const chipsFmt = c => Math.round(c).toLocaleString('en-US');
 
-export const DEFAULT_SETTINGS = { sevenDeuce: true, risingBlinds: true, difficulty: .3, testing: true, speed: 1, humanName: 'You', autoDeal: false, showDealer: false, sound: true, talk: 'quiet' };
+export const DEFAULT_SETTINGS = { sevenDeuce: true, risingBlinds: true, difficulty: .3, testing: true, speed: 1, humanName: 'You', autoDeal: false, showDealer: false, sound: true, talk: 'quiet', coach: true };
 
 export class Game {
   constructor() {
@@ -60,6 +60,7 @@ export class Game {
         roster: roster.map(c => ({ char: c })), lastSeen: {}, sessionCount: 0, lastPlayedAt: null, career: { hands: 0, net: 0, tourneys: 0, cashes: 0, wins: 0 }, current: null };
     }
     s.settings = { ...DEFAULT_SETTINGS, ...s.settings };
+    if (!s.settings.coachIntro) { s.settings.coach = true; s.settings.coachIntro = true; }   // the coach starts switched on once, so it can be found
     if (s.ladder.unlocked > 12) s.ladder.unlocked = 12;
     // retire early random newcomers that have no matching face (only if you've barely met them)
     const known = new Set([...EXTRAS.map(e => e.name), 'Dot', 'Gus', 'Priya', 'Marty', 'Lena', 'Ray', 'Sol', 'Tomás', 'Bev', 'Hank', 'Keisha', 'Walt', 'Mei', 'Duke', 'Rosa', 'Eli']);

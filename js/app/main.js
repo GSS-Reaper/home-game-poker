@@ -59,7 +59,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 window.addEventListener('pagehide', () => checkpoint());
 setInterval(() => { if (typeof sit !== 'undefined' && sit && ui?.busy) checkpoint(); }, 4000);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const VERSION = 'v2.19.3';
+const VERSION = 'v2.19.4';
 const READ_LABEL = { bluffs_big: 'bluff with big bets', always_stabs: 'bet whenever checked to', folds_to_pressure: 'fold under pressure', calls_everything: 'call everything', raise_means_monster: 'only raise with monsters', big_means_strong: 'bet big when strong', snap_is_weak: 'act fast when weak', tight_player: 'only play premium hands' };
 
 const game = new Game();
@@ -223,6 +223,7 @@ function bindLobby() {
   $('set-talk').onchange = e => { S.talk = e.target.value; if (sit) sit.director.level = S.talk; game.save(); };
   $('set-coach').onchange = e => { S.coach = e.target.checked; game.save(); };
   $('btn-coach').onclick = () => showCoach();
+  $('btn-coach-log').onclick = () => { closeSheets(); showCoach(); };
   $('set-haptics').onchange = e => { S.haptics = e.target.checked; setHaptics(S.haptics); game.save(); };
   $('last-recap').onclick = () => showRecap(game.s.lastRecap);
   $('set-sound').onchange = e => { S.sound = e.target.checked; setSound(S.sound); game.save(); if (S.sound) { unlockAudio(); sfx.chips(3); } };
@@ -694,7 +695,9 @@ function usePre(view) {
 function hideControls() { $('pre-row')?.classList.add('hidden'); $('quick').classList.add('hidden'); $('action-row').classList.add('hidden'); $('bet-panel').classList.add('hidden'); $('showmuck').classList.add('hidden'); }
 function showBetween(on) {
   $('between').classList.toggle('hidden', !on);
-  if (on) { hideControls(); $('btn-deal').textContent = ui.leaveAfter ? 'Leave table' : 'Deal next hand'; $('btn-coach').classList.toggle('hidden', !(game.settings.coach && ui.lastCoachHand?.review?.steps?.length)); attachHaptics(); }
+  if (on) { hideControls(); $('btn-deal').textContent = ui.leaveAfter ? 'Leave table' : 'Deal next hand'; const canCoach = !!(game.settings.coach && ui.lastCoachHand?.review?.steps?.length); $('btn-coach').classList.toggle('hidden', !canCoach);
+    if (canCoach && !game.s.coachHinted) { game.s.coachHinted = true; game.save(); toast('New: tap 🎓 Coach to see how you played that hand'); }
+    attachHaptics(); }
 }
 function showControls(view) {
   diag.progress();
@@ -964,6 +967,7 @@ function addLog(html) {
   if (!$('sheet-log').classList.contains('hidden')) renderLog();
 }
 function renderLog() {
+  $('btn-coach-log')?.classList.toggle('hidden', !(game.settings.coach && ui?.lastCoachHand?.review?.steps?.length));
   const el = $('log'); el.innerHTML = ui.logLines.slice(-160).map(l => `<div>${l}</div>`).join('');
   el.scrollTop = el.scrollHeight; $('sheet-log').scrollTop = $('sheet-log').scrollHeight;
 }
