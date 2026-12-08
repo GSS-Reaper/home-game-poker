@@ -134,8 +134,8 @@ input[type=text], textarea { width: 100%; background: var(--panel2); border: 1px
 @keyframes deal { from { transform: translateY(-30px) rotate(-8deg) scale(.75); opacity: 0; } }
 .cardf.dim { filter: brightness(.5) saturate(.5); }
 .mini .cardf { width: 22px; height: 31px; border-radius: 3px; } .mini .cardf.back { border-width: 1.5px; }
-.you-cards .cardf { width: 54px; height: 76px; border-radius: 7px; }
-.you-cards .cardf .r { font-size: 22px; left: 5px; top: 3px; } .you-cards .cardf .s { font-size: 15px; left: 6px; top: 25px; } .you-cards .cardf .big { font-size: 36px; right: 5px; bottom: 3px; }
+.you-cards .cardf { width: 50px; height: 70px; border-radius: 7px; }
+.you-cards .cardf .r { font-size: 21px; left: 5px; top: 3px; } .you-cards .cardf .s { font-size: 14px; left: 6px; top: 24px; } .you-cards .cardf .big { font-size: 32px; right: 5px; bottom: 3px; }
 
 /* seats: framed portrait + slim plate. Shown cards go on the felt (.front), never here. */
 #seats { position: absolute; inset: 0; pointer-events: none; }
@@ -179,13 +179,14 @@ input[type=text], textarea { width: 100%; background: var(--panel2); border: 1px
 /* revealed cards sit on the felt in front of the player, above everything else */
 .front { position: absolute; transform: translate(-50%, -50%); z-index: 9; display: flex; flex-direction: column; align-items: center; gap: 3px; pointer-events: none; }
 .front-cards { display: flex; gap: 3px; }
-.front .cardf { width: 36px; height: 50px; } .front .cardf .big { font-size: 22px; }
+.front .cardf { width: 31px; height: 44px; } .front .cardf .big { font-size: 19px; }
 .front-label { font-size: 10px; font-weight: 700; color: #fff; background: #000b; padding: 1px 7px; border-radius: 7px; white-space: nowrap; text-transform: capitalize; }
 .front.winner .cardf { box-shadow: 0 0 0 1.5px #e3c47a, 0 3px 12px #0009; } .front.winner .front-label { background: #1c1710ee; color: #f1d48a; box-shadow: 0 0 0 1px #c9a45c99; }
 
 /* you */
 .you-area { position: relative; z-index: 6; padding: 0 14px calc(var(--safe-bot) + 12px); }
-.you-cards { display: flex; justify-content: center; gap: 8px; height: 80px; margin: 2px 0 12px; }
+.you-hand { position: absolute; left: calc(50% + 32px); top: calc(90% - 34px); z-index: 7; display: flex; flex-direction: column; align-items: center; pointer-events: none; }
+.you-cards { display: flex; gap: 3px; height: 72px; }
 .you-cards .cardf:first-child { transform: rotate(-5deg) translateY(2px); } .you-cards .cardf + .cardf { transform: rotate(5deg) translateY(2px); }
 .controls { height: 108px; display: flex; flex-direction: column; justify-content: flex-end; position: relative; }   /* fixed: the table keeps its shape whatever buttons show */
 body.large .controls { height: 116px; }
@@ -208,6 +209,7 @@ body.large .controls { height: 116px; }
 .amount { display: flex; align-items: center; background: #2a251e; border-radius: 12px; border: 1px solid #ffffff14; padding: 0 10px; }
 .amount input { border: 0; background: transparent; padding: 11px 4px; font-size: 18px; font-weight: 700; text-align: center; font-variant-numeric: tabular-nums; }
 .between { display: flex; gap: 10px; }
+.controls > .ffwd { position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%); white-space: nowrap; z-index: 3; }
 .ffwd { display: block; margin: 0 auto 10px; background: #0007; color: #fffc; border: 1px solid #ffffff22; border-radius: 16px; padding: 6px 14px; font-size: 12.5px; font-weight: 600; }
 
 /* sheets / modal */
@@ -238,7 +240,7 @@ body.large .controls { height: 116px; }
 .modal-card .btn { width: 100%; margin-top: 8px; }
 .toast { position: fixed; left: 50%; bottom: calc(var(--safe-bot) + 170px); transform: translateX(-50%); background: #000d; color: #fff; padding: 9px 14px; border-radius: 12px; font-size: 14px; z-index: 40; max-width: 88%; text-align: center; }
 @media (min-width: 700px) { #table-screen .felt-wrap, .you-area { max-width: 640px; margin-left: auto; margin-right: auto; width: 100%; } #lobby { max-width: 640px; margin: 0 auto; } }
-@media (max-height: 700px) { .you-cards { height: 64px; } .you-cards .cardf { width: 46px; height: 64px; } .act { height: 52px; } }
+@media (max-height: 700px) { .you-cards { height: 60px; } .you-cards .cardf { width: 42px; height: 59px; } .act { height: 52px; } }
 .sheet-close { position: sticky; top: 0; float: right; margin: 2px -4px 0 0; background: var(--panel2); border: 1px solid var(--line); border-radius: 10px; padding: 6px 12px; font-weight: 600; z-index: 2; }
 
 
@@ -251,7 +253,7 @@ body.large .controls { height: 116px; }
 @keyframes bannerIn { from { opacity: 0; transform: translate(-50%, -50%) scale(.6); } }
 .blinds.pulse { animation: pulse 1s ease-in-out 3; color: #f1c96b; }
 @keyframes pulse { 50% { transform: scale(1.12); } }
-.you-label { position: absolute; right: calc(50% + 70px); top: 30px; font-size: 11px; font-weight: 700; color: #fff; background: #000b; padding: 2px 9px; border-radius: 8px; text-transform: capitalize; z-index: 2; white-space: nowrap; }
+.you-label { position: relative; margin-top: 4px; font-size: 11px; font-weight: 700; color: #fff; background: #000b; padding: 2px 9px; border-radius: 8px; text-transform: capitalize; z-index: 2; white-space: nowrap; }
 .you-label.winner { background: #1c1710ee; color: #f1d48a; box-shadow: 0 0 0 1px #c9a45c99; }
 
 /* lobby: players */
@@ -411,3 +413,10 @@ button:disabled .haptic-overlay { pointer-events: none; }
 .sal-what { font-weight: 650; font-size: 14px; } .sal-note { font-size: 12px; opacity: .75; margin-top: 1px; } .sal-when { font-size: 11px; opacity: .5; margin-top: 2px; }
 .sal-amt { font-weight: 700; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; } .sal-row.stake .sal-amt { color: #e8c98a; } .sal-row.repay .sal-amt { color: #8fd19e; }
 .sal-left { font-size: 11px; font-weight: 500; opacity: .6; margin-top: 2px; }
+/* an empty seat in a cash game, between someone leaving and someone new sitting down */
+.seat.empty .face { background: #0005; box-shadow: 0 0 0 1.5px #ffffff22 inset; } .seat.empty .plate .name { opacity: .45; font-weight: 500; }
+.secret-note { background: #0c1a18; border: 1px solid #3fd1b455; border-radius: 12px; padding: 10px 12px; color: #bdf3e6; }
+
+/* iOS home-screen app: fixed full-screen layers can come out short by the status-bar height (iOS 26 bug), leaving a strip at the bottom */
+@media (display-mode: standalone) { .screen { bottom: auto; height: 100lvh; } }
+html { background: #0d0b0a; }

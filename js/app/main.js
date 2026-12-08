@@ -56,7 +56,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 window.addEventListener('pagehide', () => checkpoint());
 setInterval(() => { if (typeof sit !== 'undefined' && sit && ui?.busy) checkpoint(); }, 4000);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const VERSION = 'v2.16.2';
+const VERSION = 'v2.17.1';
 const READ_LABEL = { bluffs_big: 'bluff with big bets', always_stabs: 'bet whenever checked to', folds_to_pressure: 'fold under pressure', calls_everything: 'call everything', raise_means_monster: 'only raise with monsters', big_means_strong: 'bet big when strong', snap_is_weak: 'act fast when weak', tight_player: 'only play premium hands' };
 
 const game = new Game();
@@ -230,8 +230,9 @@ function confirmTourney(level) {
 // ======================================================================= table setup
 const SEAT_POS = [[50, 90], [10, 68], [10, 36], [27, 14], [73, 14], [90, 52]];   // % of the felt area
 const CENTER = [50, 47];
-const FRONT_POS = [[50, 70], [36, 76], [29, 32], [49, 29], [70, 33], [68, 76]];
-const BET_POS = [[52, 75], [36, 72], [34, 35], [40, 34], [57, 35], [70, 62]];   // where each player's bet sits, clear of the board   // where shown cards sit, clear of the board
+// shown cards go where that player's face-down cards were, right beside them (pixel offsets from the seat)
+const FRONT_OFF = [[0, 0], [39, -13], [39, -13], [-46, -5], [48, -5], [-59, -48]];
+const BET_POS = [[52, 75], [40, 66], [34, 35], [40, 34], [57, 35], [70, 62]];   // where each player's bet sits, clear of the board   // where shown cards sit, clear of the board
 const lerp = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
 
 function resumeSitting(snap) {
@@ -300,6 +301,7 @@ function buildSeats() {
     const [x, y] = SEAT_POS[i];
     const ap = i ? sit.aps[i - 1] : null;
     const edge = x < 20 ? 'edge-left' : x > 80 ? 'edge-right' : '';
+    if (i && sit.empty?.[i] !== undefined) return `<div class="seat empty ${edge}" id="seat-${i}" data-seat="${i}" style="left:${x}%;top:${y}%"><div class="face"></div><div class="plate"><div class="name">Empty seat</div><div class="stack"></div></div></div>`;
     return `<div class="seat ${edge}" id="seat-${i}" data-seat="${i}" style="left:${x}%;top:${y}%">
       <div class="status hidden"></div>
       <div class="face">${i ? faceHTML(ap.name, ap.char.look, 50) : youFace()}</div>
@@ -308,7 +310,7 @@ function buildSeats() {
       <div class="plate"><div class="name">${esc(p.name)}</div><div class="stack"></div>${ap && S.testing ? `<div class="type">${esc(ap.char.archLabel)}</div>` : ''}</div>
     </div>`;
   }).join('') + `<div class="btn-dealer" id="dbtn">D</div>`;
-  document.querySelectorAll('.seat').forEach(el => el.onclick = () => { const s = +el.dataset.seat; if (s > 0) openPlayer(s); });
+  document.querySelectorAll('.seat').forEach(el => el.onclick = () => { const s = +el.dataset.seat; if (s > 0 && !el.classList.contains('empty')) openPlayer(s); });
   $('fx').innerHTML = '';
   updateStacks(sit.table.stacks);
 }
@@ -321,7 +323,7 @@ function youLook() { return { sex: 'm', age: 40, hair: 'short', hairColor: '#3b2
 const seatEl = s => $('seat-' + s);
 function updateStacks(stacks) {
   stacks.forEach((v, i) => stackChips(i, v));
-  stacks.forEach((v, i) => { const el = seatEl(i)?.querySelector('.stack'); if (el) el.textContent = v > 0 ? fmt(v) : (sit.mode === 'tourney' ? 'Out' : 'Busted'); seatEl(i)?.classList.toggle('out', v <= 0 && ui.handOver); });
+  stacks.forEach((v, i) => { const el = seatEl(i)?.querySelector('.stack'); if (seatEl(i)?.classList.contains('empty')) { if (el) el.textContent = ''; return; } if (el) el.textContent = v > 0 ? fmt(v) : (sit.mode === 'tourney' ? 'Out' : 'Busted'); seatEl(i)?.classList.toggle('out', v <= 0 && ui.handOver); });
 }
 function setStatus(s, text, cls = '') {
   const el = seatEl(s)?.querySelector('.status'); if (!el) return;
@@ -347,8 +349,8 @@ function frontCards(s, cards, label = '') {
   let el = $('front-' + s);
   if (!cards) { el?.remove(); return; }
   if (!el) { el = document.createElement('div'); el.className = 'front'; el.id = 'front-' + s; $('fx').appendChild(el); }
-  const [x, y] = FRONT_POS[s];
-  el.style.left = x + '%'; el.style.top = y + '%';
+  const [x, y] = SEAT_POS[s], [dx, dy] = FRONT_OFF[s];
+  el.style.left = `calc(${x}% + ${dx}px)`; el.style.top = `calc(${y}% + ${dy}px)`;
   el.innerHTML = `<div class="front-cards">${cards.map(c => cardHTML(c, 'deal')).join('')}</div>${label ? `<div class="front-label">${esc(label)}</div>` : ''}`;
 }
 function seatCards(s, cards, show) {
@@ -365,7 +367,7 @@ function seatCards(s, cards, show) {
 const STACK_COLS = ['#b3262a', '#23804a', '#1c1c1c', '#1f5fa8'];
 // each player's stack sits on the felt in front of them (bets go further in, toward the pot)
 // pixel offsets from each player's seat, so the stack stays clear of their name, their cards and the board on any phone
-const STACK_OFF = [[-72, -26], [46, 71], [16, 81], [50, 8], [-50, 8], [-28, 92]];
+const STACK_OFF = [[-47, -16], [73, 35], [73, 35], [52, -5], [-52, -5], [-5, 74]];
 function stackChips(s, v) {
   const host = $('seats'); if (!host || !STACK_OFF[s]) return;
   let el = $('stackchips-' + s);
@@ -443,7 +445,15 @@ function nextHand() {
   if (ui.leaveAfter) return leaveTable();
   const notes = sit.prepareHand();
   const blindsUp = notes.find(n => n.kind === 'blinds');
-  for (const n of notes) { addLog(esc(n.text)); if (n.seat > 0) bubble(n.seat, n.text.includes('re-buy') ? 'Rebuy!' : 'Topping up.'); else if (n.kind !== 'blinds') toast(n.text); }
+  if (notes.some(n => n.kind === 'leave' || n.kind === 'join')) buildSeats();
+  for (const n of notes) {
+    addLog(esc(n.text));
+    if (n.kind === 'leave') toast(n.text + '.');
+    else if (n.kind === 'join') { toast(n.text + '.'); if (n.greet) setTimeout(() => bubble(n.seat, n.greet), 500); }
+    else if (n.seat > 0) bubble(n.seat, 'Topping up.');
+    else if (n.kind !== 'blinds') toast(n.text);
+  }
+  if (sit.cleanedOut) return cleanedOut();
   if (blindsUp) { ui.busy = true; setBlindsLabel(); return blindsBanner(blindsUp).then(() => startHand()); }
   startHand();
 }
@@ -849,6 +859,15 @@ function leaveTable() {
   const msg = sit.mode === 'cash' ? `<h2>${r.net >= 0 ? 'Up ' + money(r.net) : 'Down ' + money(-r.net)}</h2><p>You cashed out ${money(r.cashOut)}.${r.backerPaid ? ` ${BACKER.name} took his half: ${money(r.backerPaid)}.` : ''} Bankroll: ${money(game.bankroll)}.</p>` : '';
   if (rc) saveRecap(rc, msg ? (r.net >= 0 ? 'Up ' + money(r.net) : 'Down ' + money(-r.net)) : '');
   backToLobby(); if (msg) modal(msg + (rc ? `<button class="btn primary" data-act="recap">How the night went</button><button class="btn" data-act="ok">OK</button>` : `<button class="btn primary" data-act="ok">OK</button>`), { recap: () => showRecap(game.s.lastRecap) });
+}
+// cash: you busted everyone who sat down tonight and nobody is left to come in
+function cleanedOut() {
+  const firstTime = !game.s.secret?.aliens;
+  (game.s.secret ??= {}).aliens = true; game.s.secret.cleanedOut = (game.s.secret.cleanedOut ?? 0) + 1; game.save();
+  const n = sit.seen.size;
+  modal(`<h2>You cleaned out the room</h2><p>All ${n} players who sat down tonight went home broke. There's nobody left to play.</p>
+    ${firstTime ? `<p class="secret-note">On your way out, someone you've never seen slips you a card. It just says <b>THE FAR TABLE</b>, and it's faintly warm. <br><span class="small muted">A secret tournament is now open in the Tournaments tab.</span></p>` : ''}
+    <button class="btn primary" data-act="ok">Cash out</button>`, { ok: () => leaveTable() });
 }
 function humanBusted() {
   const can = game.canAfford(sit.stake.buyIn);

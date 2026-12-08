@@ -208,6 +208,8 @@ export class Sitting {
     if (!snap) for (const ap of this.aps) { const g = ap.greet(0); if (g) this.greetings.push({ seat: ap.seat, text: g.text }); }
     this.greetings = this.greetings.slice(0, 2);
     this.resumed = !!snap;
+    // cash games: who has sat at this table tonight, and which seats are empty (seat -> hands until someone sits down; -1 = nobody left to come)
+    this.seen = new Set(snap?.seen ?? this.aps.map(a => a.name)); this.empty = { ...(snap?.empty ?? {}) };
     game.s.current = snap ? game.s.current : { mode, startedAt: Date.now(), humanStack: mode === 'cash' ? cfg.stake.buyIn : null, buyIn: mode === 'tourney' ? this.level.buyIn : null };
     this.snapshot();
     game.save();
@@ -219,7 +221,7 @@ export class Sitting {
     if (!this.game.s.current) return;
     this.game.s.current.snap = { mode: this.mode, stakeId: this.stake?.id ?? null, level: this.level?.level ?? null, names: this.aps.map(a => a.name),
       stacks: t.stacks.slice(), button: t.button, sb: t.sb, bb: t.bb, blindLevel: this.blindLevel ?? 0, finishOrder: (this.finishOrder || []).slice(),
-      handsHere: this.handsHere, buyIns: this.buyIns ?? 0, venueId: this.venueId, at: Date.now() };
+      handsHere: this.handsHere, buyIns: this.buyIns ?? 0, venueId: this.venueId, seen: [...(this.seen ?? [])], empty: { ...(this.empty ?? {}) }, at: Date.now() };
   }
   get humanSeat() { return 0; }
   get humanStack() { return this.table.stacks[0]; }
@@ -231,12 +233,22 @@ export class Sitting {
     if (this.mode === 'cash') {
       for (let i = 1; i < t.n; i++) {
         const ap = this.aps[i - 1];
-        if (t.stacks[i] <= 0 || (t.stacks[i] < .35 * this.stake.buyIn && ap.rng.chance(.5))) {
-          // friendly game: busted players re-buy (or top up)
+        if (this.empty[i] !== undefined) {
+          // an empty seat: after a few hands someone new sits down (if anyone is left who hasn't played tonight)
+          if (this.empty[i] > 0 && --this.empty[i] === 0) this.seatNewcomer(i, notes);
+        } else if (t.stacks[i] <= 0) {
+          // busted: they go home, and the seat stays empty for a little while
+          ap.endSession(); this.game.saveAP(ap);
+          this.empty[i] = this.joinerLeft() ? 2 + this.game.rng.int(5) : -1;
+          notes.push({ seat: i, kind: 'leave', text: `${ap.name} is out of chips and heads home` });
+        } else if (t.stacks[i] < .35 * this.stake.buyIn && ap.rng.chance(.5)) {
           const add = this.stake.buyIn - t.stacks[i];
-          t.stacks[i] = this.stake.buyIn; notes.push({ seat: i, text: `${ap.name} ${add >= this.stake.buyIn ? 're-buys' : 'tops up'} (${money(add)})` });
+          t.stacks[i] = this.stake.buyIn; notes.push({ seat: i, kind: 'topup', text: `${ap.name} tops up (${money(add)})` });
         }
       }
+      // never leave you sitting alone while someone is on their way: they arrive now
+      const live = () => t.stacks.filter(x => x > 0).length;
+      for (const [seat, k] of Object.entries(this.empty)) if (live() < 2 && k > 0) this.seatNewcomer(+seat, notes);
     } else {
       for (const ap of this.aps) ap.tourney = { paid: 2 };
       if (S.risingBlinds) {
@@ -245,6 +257,32 @@ export class Sitting {
       }
     }
     return notes;
+  }
+  /** cash: someone from the regulars who hasn't sat down tonight (closest to this table's level first) */
+  joiner() {
+    const seated = new Set(this.aps.map(a => a.name));
+    const pool = this.game.s.roster.filter(r => !this.seen.has(r.char.name) && !seated.has(r.char.name) && !r.char.alien);
+    if (!pool.length) return null;
+    pool.sort((a, b) => Math.abs(a.char.skill - this.target) - Math.abs(b.char.skill - this.target));
+    return this.game.rng.pick(pool.slice(0, 4));
+  }
+  joinerLeft() { return !!this.joiner(); }
+  seatNewcomer(i, notes) {
+    const rec = this.joiner();
+    if (!rec) { this.empty[i] = -1; return; }
+    const ap = this.game.apFromRecord(rec, this.director);
+    const hoursSince = this.game.s.lastSeen[ap.name] ? (Date.now() - this.game.s.lastSeen[ap.name]) / 3.6e6 : 24;
+    ap.startSession(hoursSince);
+    this.aps[i - 1] = ap; this.table.players[i] = ap; this.table.stacks[i] = this.stake.buyIn;
+    this.seen.add(ap.name); delete this.empty[i];
+    const g = ap.greet(0);
+    notes.push({ seat: i, kind: 'join', name: ap.name, text: `${ap.name} sits down with ${money(this.stake.buyIn)}`, greet: g?.text });
+  }
+  /** cash: you have busted everyone who sat down tonight and nobody is left to come in */
+  get cleanedOut() {
+    if (this.mode !== 'cash') return false;
+    for (let i = 1; i < this.table.n; i++) if (this.table.stacks[i] > 0 || (this.empty[i] ?? 0) > 0 || (this.empty[i] === undefined)) return false;
+    return true;
   }
   /** after each hand: eliminations, saving */
   afterHand(ev) {
