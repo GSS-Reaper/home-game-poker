@@ -56,7 +56,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 window.addEventListener('pagehide', () => checkpoint());
 setInterval(() => { if (typeof sit !== 'undefined' && sit && ui?.busy) checkpoint(); }, 4000);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const VERSION = 'v2.16.1';
+const VERSION = 'v2.16.2';
 const READ_LABEL = { bluffs_big: 'bluff with big bets', always_stabs: 'bet whenever checked to', folds_to_pressure: 'fold under pressure', calls_everything: 'call everything', raise_means_monster: 'only raise with monsters', big_means_strong: 'bet big when strong', snap_is_weak: 'act fast when weak', tight_player: 'only play premium hands' };
 
 const game = new Game();
@@ -157,8 +157,8 @@ async function showSalLedger() {
     <div class="sal-amt">${h.type === 'stake' ? '+' : '−'}${money(h.amount)}<div class="sal-left">${h.owedAfter == null ? '' : h.owedAfter ? 'owe ' + money(h.owedAfter) : 'paid off'}</div></div></div>`).join('');
   const early = earlier.n > 0 || earlier.repaid > 0 ? `<div class="sal-row early"><div><div class="sal-what">Before this list started</div><div class="sal-note">${earlier.n} stake${earlier.n === 1 ? '' : 's'} totalling ${money(earlier.lent)}${earlier.repaid > 0 ? `; you paid back ${money(earlier.repaid)}` : ''}</div></div></div>` : '';
   modal(`<button class="modal-x" data-act="close" aria-label="Close">✕</button><h2>${BACKER.name}'s book</h2>
-    <div class="sal-sum"><div><b>${money(b.lent)}</b><span>staked to you</span></div><div><b>${money(b.repaid)}</b><span>paid back</span></div><div><b>${money(b.owed)}</b><span>still owed</span></div></div>
-    <p class="small muted">${b.stakes} stake${b.stakes === 1 ? '' : 's'}. Each one is paid back at 1.5×, from half of what you win.</p>
+    <div class="sal-sum"><div><b>${money(b.lent)}</b><span>staked to you</span></div><div><b>${money(b.repaid + b.owed)}</b><span>to pay back (1.5×)</span></div><div><b>${money(b.repaid)}</b><span>paid so far</span></div><div><b>${money(b.owed)}</b><span>still owed</span></div></div>
+    <p class="small muted">${b.stakes} stake${b.stakes === 1 ? '' : 's'}. Sal's terms: every dollar he stakes you comes back as $1.50, paid from half of what you win. ${money(b.repaid + b.owed)} − ${money(b.repaid)} paid = ${money(b.owed)} left.</p>
     <div class="sal-list">${rows}${early || (rows ? '' : '<p class="muted">Nothing yet.</p>')}</div>
     <button class="btn primary wide" data-act="close" style="margin-top:12px">Done</button>`, {});
 }
