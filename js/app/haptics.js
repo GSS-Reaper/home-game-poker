@@ -4,8 +4,8 @@
 // toggles the switch (tick) and the click carries on to the button as normal. Game events (a win, a river card)
 // can't buzz: Apple only allows it for direct taps. Fragile by nature: everything lives in this one file.
 const IS_IOS = /iP(hone|od|ad)/.test(navigator.platform) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-const TARGETS = '#btn-fold, #btn-call, #btn-raise, #bet-go, #btn-deal, #quick .qb, .presets button';
-let enabled = true;
+const TARGETS = '#btn-fold, #btn-call, #btn-raise, #bet-go, #btn-deal, #quick .qb, .presets button, #pre-row .pre';
+let enabled = false;   // opt-in: the overlay is suspected of eating taps on some iPhones (Dec 8)
 
 export function setHaptics(on) {
   enabled = !!on;

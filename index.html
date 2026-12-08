@@ -107,7 +107,6 @@
     <div class="felt-wrap">
       <div class="dealer" id="dealer"></div>
       <div class="felt" id="felt">
-        <div class="tray" aria-hidden="true"></div>
         <div class="center">
           <div class="pot" id="pot"><span class="pot-label">Pot</span> <span id="pot-amt">0</span></div>
           <div class="board" id="board"></div>
@@ -127,6 +126,11 @@
           <button class="act fold" id="btn-fold">Fold</button>
           <button class="act call" id="btn-call">Check</button>
           <button class="act raise" id="btn-raise">Raise</button>
+        </div>
+        <div class="pre-row hidden" id="pre-row">
+          <button class="pre" data-pre="fold">Check/Fold</button>
+          <button class="pre" data-pre="call">Call any</button>
+          <button class="pre" data-pre="allin">All-in</button>
         </div>
         <div class="bet-panel hidden" id="bet-panel">
           <div class="presets" id="presets"></div>
