@@ -142,13 +142,17 @@ export class Game {
   takeStake() {
     const o = this.backerOffer(); if (!o) return null;
     const b = this.backer; b.owed += o.owe; b.stakes++; b.lent += o.amount;
-    this.s.bankroll += o.amount; this.save(); return o;
+    this.s.bankroll += o.amount;
+    (b.history ??= []).push({ at: Date.now(), type: 'stake', amount: o.amount, owe: o.owe, owedAfter: b.owed, note: `So you could play level ${o.level}` });
+    this.save(); return o;
   }
   /** half of any winnings go to the backer until the debt is paid; returns what was paid */
-  repayFrom(winnings) {
+  repayFrom(winnings, note = '') {
     const b = this.backer; if (!(winnings > 0) || !b.owed) return 0;
     const pay = Math.min(b.owed, Math.round(winnings * BACKER.share));
-    b.owed -= pay; b.repaid += pay; this.s.bankroll -= pay; return pay;
+    b.owed -= pay; b.repaid += pay; this.s.bankroll -= pay;
+    (b.history ??= []).push({ at: Date.now(), type: 'repay', amount: pay, won: winnings, owedAfter: b.owed, note });
+    return pay;
   }
   needsInfusion() { return false; }
   takeInfusion() { this.s.bankroll += INFUSION; this.s.infusions++; this.save(); }
@@ -291,7 +295,7 @@ export class Sitting {
       const cashOut = t.stacks[0];
       g.s.bankroll += cashOut;
       result = { cashOut, net: cashOut - this.buyIns };
-      result.backerPaid = g.repayFrom(result.net);
+      result.backerPaid = g.repayFrom(result.net, `Cash game ${this.stake.label}, up ${money(result.net)}`);
       g.s.career.net += result.net;
     } else {
       const order = [...this.finishOrder];
@@ -305,7 +309,7 @@ export class Sitting {
       if (place <= 2 && g.s.ladder.unlocked === this.level.level) g.s.ladder.unlocked = Math.min(LADDER.length, this.level.level + 1);
       g.s.ladder.history.push({ level: this.level.level, place, prize, at: Date.now() });
       result = { place, prize, net: prize - this.level.buyIn, unlocked: g.s.ladder.unlocked };
-      result.backerPaid = g.repayFrom(prize);
+      result.backerPaid = g.repayFrom(prize, `Level ${this.level.level} tournament, ${place === 1 ? '1st' : '2nd'} place`);
     }
     for (const ap of this.aps) { ap.endSession(); g.saveAP(ap); }
     g.s.sessionCount++; g.s.current = null; g.s.lastPlayedAt = Date.now();

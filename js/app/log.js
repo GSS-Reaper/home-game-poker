@@ -12,6 +12,7 @@ function idb() {
   });
 }
 
+const CK = 'hgp.v2.checkpoint';
 export class Log {
   constructor() {
     this.sid = 'S' + new Date().toISOString().replace(/[-:T]/g, '').slice(0, 12) + Math.random().toString(36).slice(2, 5);
@@ -46,6 +47,16 @@ export class Log {
   }
   decision(name, trace) { this.hand?.decisions.push({ name, ...trace }); }
   human(d) { this.hand?.human.push(d); }
+  // flight recorder: the hand in progress (plus what the app was doing) is copied to local storage every few seconds
+  // and whenever the app is hidden, so if it freezes and gets closed, the next launch files it as an 'unfinished' hand
+  checkpoint(extra = {}) {
+    try { localStorage.setItem(CK, JSON.stringify({ sid: this.sid, at: Date.now(), hand: this.hand ? { ...this.hand, decisions: undefined } : null, ...extra })); } catch {}
+  }
+  recoverCheckpoint() {
+    let ck = null; try { ck = JSON.parse(localStorage.getItem(CK) || 'null'); localStorage.removeItem(CK); } catch {}
+    if (ck && (ck.hand || ck.trouble?.length)) { const { sid, at, ...rest } = ck; this.put({ kind: 'unfinished', from: sid, savedAt: at, ...rest }); return ck; }
+    return null;
+  }
   endHand(extra = {}) {
     if (!this.hand) return;
     const h = { kind: 'hand', ...this.hand, ...extra };

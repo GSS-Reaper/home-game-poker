@@ -13,16 +13,50 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 // freeze monitor: notices when the app stops ticking (or a step runs long) and notes what it was doing,
 // plus where your recent taps landed, so a "the app froze" flag shows exactly what happened
 const diag = {
-  phase: 'starting', stalls: [], taps: [], lastTick: performance.now(), hiddenAt: -1e9,
-  note(kind, ms, phase = this.phase) { const e = { kind: 'stall', what: kind, ms: Math.round(ms), phase, nowPhase: this.phase, hand: ui?.handId ?? null, at: Date.now() }; this.stalls.push(e); if (this.stalls.length > 20) this.stalls.shift(); try { log.put(e); } catch {} },
+  phase: 'starting', stalls: [], taps: [], lastTick: performance.now(), hiddenAt: -1e9, lastProgress: performance.now(), pending: [], dead: [],
+  note(kind, ms, phase = this.phase, more = {}) { const e = { kind: 'stall', what: kind, ms: Math.round(ms), phase, nowPhase: this.phase, hand: ui?.handId ?? null, at: Date.now(), screen: screenState(), ...more }; this.stalls.push(e); if (this.stalls.length > 20) this.stalls.shift(); try { log.put(e); } catch {} try { checkpoint(); } catch {} },
   slow(what, t0) { const ms = performance.now() - t0; if (ms > 800) this.note(what + ' took long', ms); },
-  recentTaps() { const now = performance.now(); return this.taps.filter(t => now - t[0] < 90000).map(t => [Math.round((t[0] - now) / 1000) + 's', t[1]]); },
+  progress() { this.lastProgress = performance.now(); this.stuckNoted = false; },
+  recentTaps() { const now = performance.now(); return this.taps.filter(t => now - t[0] < 90000).map(t => [Math.round((t[0] - now) / 1000) + 's', t[1], t[3] ? (t[2] ? 'worked' : 'did nothing') : '']); },
 };
+// what the screen looks like right now: which controls and overlays are showing, and whether iOS has shifted the page
+function screenState() {
+  const vis = id => { const e = document.getElementById(id); return e && !e.classList.contains('hidden') && e.offsetParent !== null; };
+  const vv = window.visualViewport;
+  return {
+    showing: ['action-row', 'quick', 'pre-row', 'bet-panel', 'between', 'showmuck', 'scrim', 'modal', 'banner', 'toast'].filter(vis),
+    sheets: [...document.querySelectorAll('.sheet:not(.hidden)')].map(e => e.id),
+    busy: !!ui?.busy, handOver: !!ui?.handOver, yourTurn: !!curView, runout: !!ui?.runout, queue: ui?.queue?.length ?? 0,
+    view: [innerWidth, innerHeight, Math.round(scrollY), vv ? Math.round(vv.offsetTop) : null, vv ? Math.round(vv.height) : null],
+  };
+}
+function checkpoint() { if (typeof log === 'undefined') return; log.checkpoint({ version: VERSION, phase: diag.phase, trouble: diag.stalls.slice(-8), taps: diag.recentTaps().slice(-15), screen: screenState(), log: ui?.logLines?.slice(-15).map(l => l.replace(/<[^>]+>/g, '')) }); }
+// 1) the app itself stops (nothing runs for a while)
 setInterval(() => { const now = performance.now(), gap = now - diag.lastTick; diag.lastTick = now; if (gap > 2500 && now - diag.hiddenAt > gap + 1000 && document.visibilityState === 'visible') diag.note('app stopped responding', gap, diag.tickPhase); diag.tickPhase = diag.phase; }, 500);
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') diag.hiddenAt = performance.now(); });
-document.addEventListener('pointerdown', e => { const t = e.target, el = t.closest?.('[id]'); diag.taps.push([performance.now(), (t.tagName || '').toLowerCase() + (el ? '#' + el.id : '') + (typeof t.className === 'string' && t.className ? '.' + t.className.split(' ')[0] : '')]); if (diag.taps.length > 25) diag.taps.shift(); }, { capture: true, passive: true });
+// 2) the app runs but the game isn't moving and nothing is waiting on you
+setInterval(() => {
+  if (document.visibilityState !== 'visible' || typeof sit === 'undefined' || !sit || !ui?.busy) return;
+  const sc = screenState(), waitingOnYou = sc.yourTurn || sc.showing.some(x => ['between', 'showmuck', 'modal', 'banner'].includes(x)) || sc.sheets.length;
+  const idle = performance.now() - diag.lastProgress;
+  if (!waitingOnYou && idle > 20000 && !diag.stuckNoted) { diag.stuckNoted = true; diag.note('game not moving', idle); }
+  if (sc.yourTurn && !sc.showing.includes('action-row') && !sc.showing.includes('bet-panel') && idle > 4000 && !diag.stuckNoted) { diag.stuckNoted = true; diag.note('your turn but no buttons', idle); }
+}, 3000);
+// 3) taps that don't do anything (e.g. something invisible covering the buttons, or the page shifted under your finger)
+document.addEventListener('pointerdown', e => {
+  const SEL = 'button, .pre, .act, .btn, [data-act], [data-stake]';
+  const t = e.target, el = t.closest?.('[id]'); let btn = t.closest?.(SEL), covered = null;
+  // a tap that lands on something else while a button sits right underneath it: something is covering the buttons
+  if (!btn) { const under = document.elementsFromPoint?.(e.clientX, e.clientY) ?? []; const b = under.find(x => x !== t && x.matches?.(SEL)); if (b) { btn = b; covered = (t.id || t.className || t.tagName) + ''; } }
+  const rec = [performance.now(), (t.tagName || '').toLowerCase() + (el ? '#' + el.id : '') + (typeof t.className === 'string' && t.className ? '.' + t.className.split(' ')[0] : ''), false];
+  diag.taps.push(rec); if (diag.taps.length > 25) diag.taps.shift();
+  if (btn) { rec[3] = btn; diag.pending.push(rec); setTimeout(() => { const i = diag.pending.indexOf(rec); if (i < 0) return; diag.pending.splice(i, 1); const now = performance.now(); diag.dead = diag.dead.filter(d => now - d < 15000); diag.dead.push(now); if (diag.dead.length >= 3 && !diag.deadNoted) { diag.deadNoted = true; setTimeout(() => diag.deadNoted = false, 30000); diag.note('taps not registering', 0, diag.phase, { tapAt: [Math.round(e.clientX), Math.round(e.clientY)], button: btn.id || btn.textContent.trim().slice(0, 20), coveredBy: covered, top: (document.elementFromPoint(e.clientX, e.clientY)?.outerHTML || '').slice(0, 160) }); } }, 1200); }
+}, { capture: true, passive: true });
+document.addEventListener('click', e => { for (const p of diag.pending.slice()) if (p[3]?.contains(e.target)) { p[2] = true; diag.pending.splice(diag.pending.indexOf(p), 1); } }, { capture: true });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') { diag.hiddenAt = performance.now(); checkpoint(); } });
+window.addEventListener('pagehide', () => checkpoint());
+setInterval(() => { if (typeof sit !== 'undefined' && sit && ui?.busy) checkpoint(); }, 4000);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const VERSION = 'v2.15.6';
+const VERSION = 'v2.16.1';
 const READ_LABEL = { bluffs_big: 'bluff with big bets', always_stabs: 'bet whenever checked to', folds_to_pressure: 'fold under pressure', calls_everything: 'call everything', raise_means_monster: 'only raise with monsters', big_means_strong: 'bet big when strong', snap_is_weak: 'act fast when weak', tight_player: 'only play premium hands' };
 
 const game = new Game();
@@ -32,6 +66,8 @@ const artReady = fetch('images/art.json').then(r => r.ok ? r.json() : null).then
 function faceHTML(nameKey, look, size) { const src = ART.portraits[nameKey]; return src ? `<img src="${esc(src)}" alt="">` : portrait(look, size, { bg: '#2a221c' }); }
 function setRoomPhoto(venue) { const el = $('room-photo'); const src = ART.rooms[venue.id]; if (src) { el.style.backgroundImage = `url("${src}")`; el.classList.add('on'); } else el.classList.remove('on'); }
 const log = new Log();
+const recovered = log.recoverCheckpoint();
+if (recovered?.hand) setTimeout(() => toast('The hand that was cut off last time was saved to the logs'), 1500);   // a hand that was cut off last time (app froze or was closed mid-hand) goes into the logs
 let sit = null;              // current Sitting
 let ui = null;               // per-sitting UI state
 
@@ -93,10 +129,45 @@ function renderPlayers() {
   }).join('');
 }
 let backerDismissed = false;
+// every stake Sal gave you and every payment back, newest first
+async function backfillSal() {
+  // payments made before the book existed are rebuilt from the play logs on this phone (stakes weren't logged, so they stay a total)
+  const b = game.backer; if (b.backfilled) return; b.backfilled = true;
+  try {
+    const ents = (await log.all()).sort((x, y) => x.at - y.at); let last = null; const add = [];
+    for (const e of ents) {
+      if (e.kind === 'session') last = e.info;
+      const r = e.kind === 'event' && e.ev?.type === 'session_end' ? e.ev.result : null;
+      if (!r?.backerPaid) continue;
+      const note = r.place ? `Level ${last?.cfg?.level ?? '?'} tournament, ${r.place === 1 ? '1st' : '2nd'} place` : `Cash game${last?.cfg?.label ? ' ' + last.cfg.label : ''}, up ${money(r.net)}`;
+      add.push({ at: e.at, type: 'repay', amount: r.backerPaid, won: r.place ? r.prize : r.net, owedAfter: null, note });
+    }
+    const have = new Set((b.history ?? []).map(h => h.type + h.amount + Math.round(h.at / 60000)));
+    b.history = [...add.filter(h => !have.has(h.type + h.amount + Math.round(h.at / 60000))), ...(b.history ?? [])].sort((x, y) => x.at - y.at);
+    game.save();
+  } catch { b.backfilled = false; }
+}
+async function showSalLedger() {
+  await backfillSal();
+  const b = game.backer, hist = (b.history ?? []).slice().reverse();
+  const when = t => new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) + ', ' + new Date(t).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+  const known = (b.history ?? []).reduce((a, h) => { a[h.type] += h.amount; if (h.type === 'stake') a.n++; return a; }, { stake: 0, repay: 0, n: 0 });
+  const earlier = { lent: b.lent - known.stake, repaid: b.repaid - known.repay, n: b.stakes - known.n };
+  const rows = hist.map(h => `<div class="sal-row ${h.type}"><div><div class="sal-what">${h.type === 'stake' ? `${BACKER.name} staked you` : 'You paid back'}</div><div class="sal-note">${esc(h.note || '')}${h.type === 'stake' ? ` · you owe back ${money(h.owe)}` : h.won ? ` · half of ${money(h.won)}` : ''}</div><div class="sal-when">${when(h.at)}</div></div>
+    <div class="sal-amt">${h.type === 'stake' ? '+' : '−'}${money(h.amount)}<div class="sal-left">${h.owedAfter == null ? '' : h.owedAfter ? 'owe ' + money(h.owedAfter) : 'paid off'}</div></div></div>`).join('');
+  const early = earlier.n > 0 || earlier.repaid > 0 ? `<div class="sal-row early"><div><div class="sal-what">Before this list started</div><div class="sal-note">${earlier.n} stake${earlier.n === 1 ? '' : 's'} totalling ${money(earlier.lent)}${earlier.repaid > 0 ? `; you paid back ${money(earlier.repaid)}` : ''}</div></div></div>` : '';
+  modal(`<button class="modal-x" data-act="close" aria-label="Close">✕</button><h2>${BACKER.name}'s book</h2>
+    <div class="sal-sum"><div><b>${money(b.lent)}</b><span>staked to you</span></div><div><b>${money(b.repaid)}</b><span>paid back</span></div><div><b>${money(b.owed)}</b><span>still owed</span></div></div>
+    <p class="small muted">${b.stakes} stake${b.stakes === 1 ? '' : 's'}. Each one is paid back at 1.5×, from half of what you win.</p>
+    <div class="sal-list">${rows}${early || (rows ? '' : '<p class="muted">Nothing yet.</p>')}</div>
+    <button class="btn primary wide" data-act="close" style="margin-top:12px">Done</button>`, {});
+}
 function renderBacker() {
   const o = game.backerOffer(), b = game.backer;
-  $('debt').classList.toggle('hidden', !b.owed);
-  if (b.owed) $('debt').innerHTML = `You owe ${BACKER.name} <b>${money(b.owed)}</b>. Half of your winnings go to him until it's paid.`;
+  $('debt').classList.toggle('hidden', !b.owed && !b.stakes);
+  $('debt').innerHTML = b.owed ? `You owe ${BACKER.name} <b>${money(b.owed)}</b>. Half of your winnings go to him until it's paid. <span class="debt-more">See all ›</span>`
+    : `You're square with ${BACKER.name}. <span class="debt-more">History ›</span>`;
+  $('debt').onclick = showSalLedger;
   const show = !!o && !backerDismissed;
   $('backer').classList.toggle('hidden', !show);
   if (!show) return;
@@ -410,7 +481,7 @@ async function animate(ev) {
   else if ((ev.type === 'blind' || ev.type === 'action') && ev.action !== 'fold') (ui.streetTo ??= {})[ev.seat] = ev.to;
   queueMicrotask(updatePre);
   if (ui.cur && ev.type !== 'hand_start') { const { history, view, ...light } = ev; ui.cur.events.push(light); }
-  diag.phase = 'animating ' + ev.type;
+  diag.phase = 'animating ' + ev.type; diag.progress();
   const t = sit.table, S = game.settings;
   if (ev.type !== 'hand_start') log.event(ev);
   switch (ev.type) {
@@ -588,6 +659,7 @@ function showBetween(on) {
   if (on) { hideControls(); $('btn-deal').textContent = ui.leaveAfter ? 'Leave table' : 'Deal next hand'; attachHaptics(); }
 }
 function showControls(view) {
+  diag.progress();
   diag.phase = 'your turn';
   curView = view; decideStart = performance.now(); sfx.turn();
   $('pre-row').classList.add('hidden');   // your turn: the act-in-advance row gives way to the real buttons
@@ -656,6 +728,7 @@ function disarmQuick() {
   attachHaptics();
 }
 function act(kind, to = 0) {
+  diag.progress();
   if (!curView) return;
   const v = curView; curView = null;
   seatEl(0).classList.remove('acting');
@@ -757,7 +830,7 @@ function bindControls() {
   $('flag-cancel').onclick = closeSheets;
   $('flag-save').onclick = () => {
     const kind = $('sheet-flag').dataset.kind, text = $('flag-text').value.trim();
-    log.flag(kind, text, { hand: ui?.handId, street: sit?.table?.street, inHand: ui?.busy, phase: diag.phase, taps: diag.recentTaps(), stalls: diag.stalls.slice(-5), stacks: sit?.table?.stacks?.slice(), board: sit?.table?.board?.slice(), lastLog: ui?.logLines?.slice(-12).map(l => l.replace(/<[^>]+>/g, '')) });
+    log.flag(kind, text, { hand: ui?.handId, street: sit?.table?.street, inHand: ui?.busy, phase: diag.phase, screen: screenState(), taps: diag.recentTaps(), stalls: diag.stalls.slice(-5), stacks: sit?.table?.stacks?.slice(), board: sit?.table?.board?.slice(), lastLog: ui?.logLines?.slice(-12).map(l => l.replace(/<[^>]+>/g, '')) });
     closeSheets(); toast('Flag saved. Thanks — I\'ll look at it.');
   };
   $('scrim').onclick = closeSheets;
