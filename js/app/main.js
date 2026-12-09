@@ -10,6 +10,8 @@ import { sfx, unlockAudio, setSound } from './sound.js';
 import { SessionTracker, pickMoments, storyHand, sessionStats, replaySteps } from './recap.js';
 import { attachHaptics, setHaptics } from './haptics.js';
 import { CoachTracker, reviewHand, tallyReview, sessionPatterns, cardTxt, isRoutine, describeShown } from './coach.js';
+import { YouModel } from './coachmodel.js';
+import { makeCoachUI } from './coachui.js';
 
 const $ = id => document.getElementById(id);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -59,10 +61,12 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 window.addEventListener('pagehide', () => checkpoint());
 setInterval(() => { if (typeof sit !== 'undefined' && sit && ui?.busy) checkpoint(); }, 4000);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const VERSION = 'v2.20.0';
+const VERSION = 'v2.21.0';
 const READ_LABEL = { bluffs_big: 'bluff with big bets', always_stabs: 'bet whenever checked to', folds_to_pressure: 'fold under pressure', calls_everything: 'call everything', raise_means_monster: 'only raise with monsters', big_means_strong: 'bet big when strong', snap_is_weak: 'act fast when weak', tight_player: 'only play premium hands' };
 
 const game = new Game();
+let coachModel = new YouModel(game.s);
+let coachUI = null;   // built after the helpers below exist
 // optional painted artwork: images/art.json lists what exists, e.g. {"portraits":{"Dot":"images/portraits/dot.jpg"},"rooms":{"kitchen":"..."},"dealer":"..."}
 let ART = { portraits: {}, rooms: {}, dealer: null };
 const artReady = fetch('images/art.json').then(r => r.ok ? r.json() : null).then(j => { if (j) ART = { portraits: {}, rooms: {}, ...j }; }).catch(() => {});
@@ -203,8 +207,9 @@ const ordinal = n => n + (['th', 'st', 'nd', 'rd'][(n % 100 - 20) % 10] || ['th'
 function bindLobby() {
   document.querySelectorAll('.tab').forEach(t => t.onclick = () => {
     document.querySelectorAll('.tab').forEach(x => x.classList.toggle('active', x === t));
-    ['cash', 'ladder', 'players', 'settings'].forEach(k => $('tab-' + k).classList.toggle('hidden', k !== t.dataset.tab));
+    ['cash', 'ladder', 'players', 'coach', 'settings'].forEach(k => $('tab-' + k).classList.toggle('hidden', k !== t.dataset.tab));
     if (t.dataset.tab === 'players') artReady.then(renderPlayers);
+    if (t.dataset.tab === 'coach') renderCoachTab();
   });
   $('stakes').onclick = e => { const b = e.target.closest('[data-stake]'); if (b && !b.disabled) startSitting('cash', { stake: CASH_STAKES.find(s => s.id === b.dataset.stake) }); };
   $('ladder').onclick = e => { const b = e.target.closest('[data-level]'); if (b && !b.disabled) b.dataset.level === 'far' ? confirmFar() : confirmTourney(+b.dataset.level); };
@@ -238,7 +243,7 @@ function bindLobby() {
     });
   };
   $('btn-reset').onclick = () => modal(`<h2>Start over?</h2><p>This erases your bankroll, your ladder progress, and everything the players remember about you. Your logs are kept.</p>
-    <button class="btn danger-outline" data-act="yes">Erase everything</button><button class="btn" data-act="no">Cancel</button>`, { yes: () => { game.reset(); renderLobby(); } });
+    <button class="btn danger-outline" data-act="yes">Erase everything</button><button class="btn" data-act="no">Cancel</button>`, { yes: () => { game.reset(); coachModel = new YouModel(game.s); coachUI = buildCoachUI(); renderLobby(); } });
 }
 
 function confirmFar() {
@@ -279,6 +284,7 @@ function startSitting(mode, cfg) {
   ui = { coach: new CoachTracker(), session: new SessionTracker({ mode, label: mode === 'cash' ? cfg.label ?? '' : 'Level ' + (cfg.level ?? '') }), mode, potBase: 0, bets: {}, hands: [], logLines: [], handId: null, busy: false, leaveAfter: false, waiting: null, handOver: true, folded: new Set() };
   sit.table.listeners.push(ev => ui.queue.push(ev));
   ui.queue = [];
+  try { coachModel.startSession({ mode, sid: log.sid }); } catch (e) { console.warn('coach session', e); }
   $('lobby').classList.add('hidden'); $('table-screen').classList.remove('hidden');
   const venue = venueById(sit.venueId);
   applyVenue(document.documentElement, venue);
@@ -640,7 +646,7 @@ async function animate(ev) {
       break;
     }
     case 'hand_end':
-      if (ui.cur) { ui.cur.holes = Object.fromEntries(Object.entries(sit.table.hole || {}).map(([k, v]) => [k, v.slice()])); ui.cur.board = sit.table.board.slice(); ui.cur.end = ev.stacks.slice(); ui.hands.push(ui.cur); try { ui.session.add(ui.cur, ui.cur.events); } catch (e) { console.warn('recap', e); } try { ui.coach.add(ui.cur); ui.lastCoachHand = ui.cur; if (game.settings.coach) { const r = reviewHand(ui.cur, ui.coach); ui.cur.review = r; tallyReview(ui.coach, r); } } catch (e) { console.warn('coach', e); } if (ui.hands.length > 40) ui.hands.shift(); ui.cur = null; }
+      if (ui.cur) { ui.cur.holes = Object.fromEntries(Object.entries(sit.table.hole || {}).map(([k, v]) => [k, v.slice()])); ui.cur.board = sit.table.board.slice(); ui.cur.end = ev.stacks.slice(); ui.hands.push(ui.cur); try { ui.session.add(ui.cur, ui.cur.events); } catch (e) { console.warn('recap', e); } try { ui.coach.add(ui.cur); ui.lastCoachHand = ui.cur; const r = ui.cur.you ? reviewHand(ui.cur, ui.coach) : null; ui.cur.review = r; if (r) tallyReview(ui.coach, r); ui.handCount = (ui.handCount ?? 0) + 1; coachModel.addHand(ui.cur, r, { handNo: ui.handCount, think: ui.cur.think ?? [] }); } catch (e) { console.warn('coach', e); } if (ui.hands.length > 40) ui.hands.shift(); ui.cur = null; }
       ui.handOver = true; ui.fast = false; $('ffwd').classList.add('hidden');
       updateStacks(ev.stacks);
       break;
@@ -689,6 +695,7 @@ function usePre(view) {
   const [kind, to, label] = p === 'fold' ? (view.toCall === 0 ? ['check', 0, 'Checked'] : ['fold', 0, 'Folded'])
     : p === 'call' ? (view.toCall === 0 ? ['check', 0, 'Checked'] : ['call', 0, 'Called'])
     : canRaise ? ['raise', view.maxTo, 'All-in'] : ['call', 0, 'All-in'];
+  view.preset = true;
   setTimeout(() => { if (curView === view) { toast(`${label} (set in advance)`); act(kind, to); } }, 300);
   return true;
 }
@@ -774,7 +781,9 @@ function act(kind, to = 0) {
   const v = curView; curView = null;
   seatEl(0).classList.remove('acting');
   hideControls(); updatePre();
-  log.human({ hand: v.hand, street: v.street, kind, to, toCall: v.toCall, pot: v.pot, ms: Math.round(performance.now() - decideStart) });
+  const ms = v.preset ? -1 : Math.round(performance.now() - decideStart);
+  if (ui.cur) (ui.cur.think ??= []).push(ms);
+  log.human({ hand: v.hand, street: v.street, kind, to, toCall: v.toCall, pot: v.pot, ms });
   step({ kind, to, think: (performance.now() - decideStart) / 1000 });
 }
 
@@ -898,21 +907,22 @@ function showCoach(hand = ui?.lastCoachHand) {
   const icon = { good: '✓', tune: '✓', ok: '~', leak: '✗' }, label = { good: 'Good', tune: 'Good, could be sharper', ok: 'Could be better', leak: 'Costly' };
   const net = (hand.end?.[0] ?? 0) - (hand.start?.[0] ?? 0);
   const routine = r.steps.filter(isRoutine), real = r.steps.filter(st => !isRoutine(st));
+  const xtra = coachUI.reviewExtras(r);
   const steps = real.map(st => `<div class="co-step ${st.verdict}">
       <div class="co-head"><span class="co-ic">${icon[st.verdict]}</span><div><div class="co-verb">${esc(st.verb)}</div><div class="co-title">${esc(st.title)} <span class="co-tag">${label[st.verdict]}</span></div></div></div>
-      <p class="co-why">${esc(st.why)}</p>${(st.tune ?? []).map(t => `<p class="co-tune">💡 ${esc(t)}</p>`).join('')}${st.read ? `<p class="co-read">${esc(st.read)}</p>` : ''}
+      <p class="co-why">${esc(st.why)}</p>${(st.tune ?? []).map(t => `<p class="co-tune">💡 ${esc(t)}</p>`).join('')}${xtra.step(st)}${st.read ? `<p class="co-read">${esc(st.read)}</p>` : ''}
       <details class="co-math"><summary>Show the math</summary><p>${esc(st.math)}</p></details></div>`).join('');
   const sum = r.summary, pats = sessionPatterns(ui.coach);
   const routineTxt = routine.length && real.length ? `<p class="co-routine">${routine.map(st => esc(st.why)).join(' ')}</p>` : '';
   const outcome = describeShown(hand);
   modal(`<button class="modal-x" data-act="close" aria-label="Close">✕</button><div class="eyebrow">Coach · hand #${hand.id} · ${net > 0 ? `won ${fmt(net)}` : net < 0 ? `lost ${fmt(-net)}` : 'even'}</div><h2>${esc(sum.grade ?? 'Your hand')}</h2>
     <div class="co-cards"><span class="co-lbl">You</span>${cards(hand.you)}${hand.board?.length ? `<span class="co-lbl">Board</span>${cards(hand.board)}` : ''}</div>
-    ${sum.line && !real.length ? `<p class="co-why" style="margin-left:0">${esc(sum.line)}</p>` : ''}
+    ${xtra.top}${sum.line && !real.length ? `<p class="co-why" style="margin-left:0">${esc(sum.line)}</p>` : ''}
     <div class="co-list">${steps}</div>${routineTxt}
     ${outcome ? `<p class="co-outcome">${esc(outcome)}</p>` : ''}
     ${sum.best || sum.leak ? `<div class="co-sum">${sum.best ? `<div><b>Best moment:</b> ${esc(sum.best)}</div>` : ''}${sum.leak ? `<div><b>Biggest leak:</b> ${esc(sum.leak)}</div>` : ''}${sum.tip ? `<div class="co-tip">💡 ${esc(sum.tip)}</div>` : ''}</div>` : ''}
     ${pats.length ? `<div class="co-night"><div class="eyebrow">Tonight so far</div>${pats.map(x => `<p>${esc(x)}</p>`).join('')}</div>` : ''}
-    <button class="btn primary wide" data-act="close" style="margin-top:12px">Got it</button>`, {});
+    <button class="btn primary wide" data-act="close" style="margin-top:12px">Got it</button>${coachModel.d.focus ? '' : coachModel.focusCandidates().length ? '<button class="btn ghost wide" data-act="pick">Pick something to work on</button>' : ''}`, { pick: () => coachUI.pickFocus() });
 }
 // cash: you busted everyone who sat down tonight and nobody is left to come in
 function cleanedOut() {
@@ -1048,8 +1058,18 @@ function modal(html, actions) {
 let toastTimer;
 function toast(text) { const t = $('toast'); t.textContent = text; t.classList.remove('hidden'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.add('hidden'), 2600); }
 
+// ======================================================================= the coach's screens
+function buildCoachUI() {
+  return makeCoachUI({ $, esc, modal, toast, cardHTML, game, model: coachModel,
+    getAPs: () => game.s.roster.filter(r => r.models || r.memory).map(r => { try { return game.apFromRecord(r, null); } catch { return null; } }).filter(Boolean),
+    onChange: () => { if (!$('tab-coach').classList.contains('hidden')) renderCoachTab(); renderCoachBadge(); } });
+}
+function renderCoachTab() { try { coachUI.renderTab($('coach-body')); } catch (e) { console.warn('coach tab', e); $('coach-body').innerHTML = '<p class="hint">The coach hit a snag. Please flag it from the table log.</p>'; } renderCoachBadge(); }
+function renderCoachBadge() { const n = coachModel.readySpots().length; const t = document.querySelector('.tab[data-tab="coach"]'); if (t) t.classList.toggle('has-dot', n > 0); }
+coachUI = buildCoachUI();
+
 // ======================================================================= boot
-bindLobby(); bindControls(); renderLobby(); artReady.then(() => { if (!sit) renderLobby(); });
+bindLobby(); bindControls(); renderLobby(); renderCoachBadge(); artReady.then(() => { if (!sit) renderLobby(); });
 setSound(game.settings.sound !== false); setHaptics(game.settings.haptics === true);
 for (const evn of ['touchstart', 'pointerdown']) document.addEventListener(evn, unlockAudio, { once: true, passive: true });
 if (game.s.current) {
@@ -1086,6 +1106,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:' && !window.cl
 
 // ======================================================================= recaps & "story of the night"
 function captureRecap() {
+  let coachNote = null; try { coachNote = coachModel.endSession(); game.save(); } catch (e) { console.warn('coach end', e); }
   const tr = ui?.session; if (!tr || tr.hands.filter(h => h.dealt).length < 3) return null;
   const hn = game.settings.humanName;
   const PHRASE = { bluffer: 'has you down as a bluffer', 'tight but stubborn': 'thinks you play few hands but never let go of them', 'calling station': 'thinks you never fold', 'always betting': 'says you bet every time it\'s checked to you',
@@ -1108,7 +1129,7 @@ function captureRecap() {
   const story = storyHand(tr);
   const moments = pickMoments(tr).filter(m => m.h !== story).map(m => ({ kind: m.kind, title: m.title, text: m.text, hand: m.h }));
   const venue = venueById(sit.venueId)?.name ?? '';
-  return { at: Date.now(), mode: sit.mode, venue, stats: sessionStats(tr), moments: moments.slice(0, 3), story, opinions: merged.slice(0, 5) };
+  return { at: Date.now(), mode: sit.mode, venue, stats: sessionStats(tr), moments: moments.slice(0, 3), story, opinions: merged.slice(0, 5), coach: coachNote };
 }
 function saveRecap(rc, headline) {
   rc.headline = headline;
@@ -1132,7 +1153,9 @@ function showRecap(rc) {
       ${m.hand.events ? `<button class="linkish" data-act="m${i}">Replay ›</button>` : ''}</div>`).join('')}</div>` : ''}
     <div class="rc-table"><div class="eyebrow">What the table thinks of you now</div>
       ${rc.opinions.length ? rc.opinions.map(o => `<div class="rc-op"><span class="rc-face">${faceHTML(o.names?.[0] ?? o.name, o.look, 30)}</span><span><b>${esc(o.name)}</b> ${esc(o.line || '')}${o.feeling ? `${o.line ? '. ' : ' '}<span class="muted">“${esc(o.feeling)}”</span>` : ''}</span></div>`).join('') : '<p class="muted small">Nobody has figured you out yet.</p>'}</div>
+    ${coachUI.recapCard(rc.coach)}
     <button class="btn primary" data-act="ok">Back to lobby</button>`, {
+    practice: () => coachUI.practice(),
     story: () => playReplay(story, rc),
     ...Object.fromEntries(rc.moments.map((m, i) => [`m${i}`, () => playReplay(m.hand, rc)])),
   });

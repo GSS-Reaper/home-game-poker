@@ -189,7 +189,8 @@ export function reviewHand(hand, tracker) {
       } else if (action === 'check') {
         Object.assign(st, { verdict: 'good', kind: 'check_bb', title: 'Free look from the big blind', why: `Nobody raised, so you got to see the flop for free with ${words}.` });
       } else if (action === 'call') {
-        if (!opened && toCall <= bb && p >= .8) Object.assign(st, { verdict: 'ok', kind: 'limp_strong', title: 'Just called with a strong hand', why: `${cap(strengthTxt)}. Raising here builds a bigger pot while you're ahead and thins out the field, so you play against fewer hands.` });
+        if (opened && p >= .93 && to < (start?.stacks?.[0] ?? 1e9)) Object.assign(st, { verdict: 'ok', kind: 'flat_premium', title: 'Just called a raise with a premium hand', why: `${cap(strengthTxt)}. Re-raising builds the pot while you're very likely ahead, and gives weaker hands a chance to pay you now.` });
+        else if (!opened && toCall <= bb && p >= .8) Object.assign(st, { verdict: 'ok', kind: 'limp_strong', title: 'Just called with a strong hand', why: `${cap(strengthTxt)}. Raising here builds a bigger pot while you're ahead and thins out the field, so you play against fewer hands.` });
         else if (opened && eq < need - .05) Object.assign(st, { verdict: weight > 1.2 ? 'leak' : 'ok', kind: 'call_loose_pre', title: 'Called a raise with a weak hand', why: `${cap(strengthTxt)}. Against the kind of hands that raise, you'd win ${oneIn(eq)}, but the price needed ${oneIn(need)}. Hands like this usually cost you chips after the flop.` });
         else if (opened && !pairOrSuited && p < .6) Object.assign(st, { verdict: 'ok', kind: 'call_dominated', title: 'Called a raise with a hand that\'s often outkicked', why: `${cap(strengthTxt)}. The price looked fine, but when you hit, a raiser often holds the same card with a better partner (say, ${RANK_WORD[hi]}-king or ${RANK_WORD[hi]}-jack against your ${RANK_WORD[hi]}-${RANK_WORD[lo]}). Then a "good" flop costs you chips.` });
         else if (!opened && !isSB && !isBB && p < .55) Object.assign(st, { verdict: 'ok', kind: 'limp_weak', title: 'Limped with a so-so hand', why: `${cap(strengthTxt)}. Just calling the big blind invites someone to raise behind you, and then you either fold what you put in or play a weak hand in a bigger pot. With a hand like this, raise or fold.` });
@@ -249,7 +250,7 @@ export function reviewHand(hand, tracker) {
         }
         youRaisedPre = true;
       }
-      if (action === 'call' && raisedPre > 0 && p >= .93) tune.push(`With a hand this strong, re-raising builds the pot while you're likely ahead${calls ? `, and ${main.name} doesn't fold much` : ''}.`);
+      if (action === 'call' && raisedPre > 0 && p >= .93 && st.kind !== 'flat_premium') tune.push(`With a hand this strong, re-raising builds the pot while you're likely ahead${calls ? `, and ${main.name} doesn't fold much` : ''}.`);
       if (action === 'call' && raisedPre > 0 && p < .8 && ix(0) < n - 2) tune.push(`You'll act first on every later street in this spot, which makes medium hands harder to play. Hands like this do better from the last seats.`);
     } else {
       const size = amt / Math.max(1, pot);
@@ -282,6 +283,23 @@ export function reviewHand(hand, tracker) {
     if (st.tune0) { tune.unshift(st.tune0); delete st.tune0; }
     st.tune = tune;
     if (tune.length && st.verdict === 'good') st.verdict = 'tune';
+    // ---- what the coach's memory of you needs: which skill this was, what would have been better, roughly what it cost
+    {
+      const p = pre ? preflopPct(you) : null;
+      const facing = toCall > 0 && !(pre && toCall <= 0);
+      const facingRaise = pre && raisedPre > 0;
+      const bbCheck = pre && action === 'check';
+      const fr = opps.reduce((a, x) => a * tracker.read(x.name).foldRate, 1);
+      const fair = 1 / (opps.length + 1);
+      const strongHand = !pre && eq >= Math.max(.62, fair + .15), decentHand = !pre && eq >= fair + .03;
+      st.ctx = { pre, facing, facingRaise, bbCheck, p, strong: strongHand, decent: decentHand, draw: (o ?? 0) >= 8 && e.street !== 'river', river: e.street === 'river', bigBet: toCall > 0 && toCall / Math.max(1, pot - toCall) >= .6, onePair: !pre && category(evaluate([...you, ...board])) === 1, multi: opps.length > 1, lastToAct };
+      st.did = action; st.better = st.kind === 'bluff_bad' && toCall > 0 ? 'fold' : BETTER[st.kind] ?? null;
+      st.cost = st.verdict === 'leak' || st.verdict === 'ok' ? +costFor(st.kind, { eq, need, pot, toCall, bb, amt, to, fr, p }).toFixed(1) : 0;
+      // a replayable snapshot of the moment (for practice spots built from your own hands)
+      const posTxt = pre ? (start?.sbSeat === 0 ? 'small blind' : start?.bbSeat === 0 ? 'big blind' : ix(0) >= n - 3 ? 'a late seat' : 'an early seat') : (lastToAct ? 'last to act' : 'first or middle to act');
+      st.spot = { street: e.street, you: you.slice(), board: board.slice(), pot, toCall, bb, villain, against: opps.map(x => x.name), pos: posTxt,
+        opts: toCall > 0 ? ['fold', 'call', 'raise'] : ['check', pre ? 'raise' : 'bet'], read: villain ? tracker.describe(villain) : null };
+    }
     steps.push(st);
   }
   return { steps, summary: summarize(steps, hand) };
@@ -295,6 +313,7 @@ function verbFor(e, bb) {
 }
 const TIPS = {
   fold_strong_pre: 'Raise your best starting hands every time nobody has raised yet.',
+  flat_premium: 'With aces, kings, queens or ace-king, re-raise when someone raises in front of you.',
   call_loose_pre: 'Against a raise, play fewer hands: keep the ones that are clearly strong or that can make big hands cheaply (small pairs, suited aces).',
   limp_strong: 'With a strong starting hand, raise instead of just calling.',
   raise_loose_pre: 'Save raises from early seats for better hands; loosen up only when you\'re one of the last to act.',
@@ -308,6 +327,35 @@ const TIPS = {
   sb_complete: 'From the small blind, fold your weakest hands instead of completing; you\'ll be first to act all hand.',
   check_strong: 'With a good hand, bet first instead of waiting for someone else to.',
 };
+/** for each kind of mistake, the action that would have been better */
+export const BETTER = {
+  fold_strong_pre: 'raise', limp_strong: 'raise', flat_premium: 'raise', limp_weak: 'fold', limp_ok: 'raise', raise_loose_pre: 'fold',
+  call_loose_pre: 'fold', call_dominated: 'fold', sb_complete: 'fold', tight: 'call',
+  fold_good_odds: 'call', call_no_odds: 'fold', call_strong: 'raise', missed_value: 'bet', check_strong: 'bet', bluff_bad: 'check',
+};
+/** a rough number of big blinds a mistake gives up on average (labelled "rough" wherever it's shown) */
+function costFor(kind, { eq, need, pot, toCall, bb, amt, to, fr, p }) {
+  const B = x => Math.max(0, x / bb);
+  switch (kind) {
+    case 'call_no_odds': return B((pot + toCall) * Math.max(0, need - eq));
+    case 'fold_good_odds': return .7 * B((pot + toCall) * Math.max(0, eq - need));
+    case 'tight': return .4 * B((pot + toCall) * Math.max(0, eq - need));
+    case 'call_loose_pre': return 1.3 * B((pot + toCall) * Math.max(0, need - eq)) + .3;
+    case 'call_dominated': return .15 * B(toCall) + .3;
+    case 'fold_strong_pre': return 1.5;
+    case 'limp_strong': return 1;
+    case 'flat_premium': return 1 + .1 * B(toCall);
+    case 'limp_weak': return .5;
+    case 'limp_ok': return .2;
+    case 'raise_loose_pre': return .25 * B(to);
+    case 'sb_complete': return .4;
+    case 'missed_value': return .25 * B(pot) * eq;
+    case 'check_strong': return .15 * B(pot);
+    case 'call_strong': return .2 * B(pot + toCall);
+    case 'bluff_bad': return Math.max(.2, B((1 - fr) * amt * (1 - eq) - fr * pot));
+    default: return 0;
+  }
+}
 const ROUTINE = new Set(['fold_pre', 'check_bb']);
 export const isRoutine = st => ROUTINE.has(st.kind) && st.verdict === 'good' && !st.tune?.length;
 function summarize(steps, hand) {

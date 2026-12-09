@@ -75,6 +75,7 @@ export class Game {
   }
   trimForSpace() {
     for (const r of this.s.roster) if (r.memory?.episodes) r.memory.episodes = r.memory.episodes.slice(-40);
+    const c = this.s.coach; if (c) { c.spots = (c.spots || []).slice(-80); c.decisions = (c.decisions || []).slice(-120); }
   }
   reset() { localStorage.removeItem(KEY); this.load(); }
   get settings() { return this.s.settings; }
