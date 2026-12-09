@@ -46,10 +46,10 @@ export class Notebook {
       for (const a of acts) {
         if (a.seat === me && a.action === 'check') { myCheck = true; N.iChecked++; }
         else if ((a.action === 'bet' || a.action === 'raise') && a.seat !== you) myCheck = false;
-        else if (a.seat === you && a.action === 'bet' && myCheck) { N.stabs++; myCheck = false; }
+        else if (a.seat === you && a.action === 'bet' && myCheck) { N.stabs++; N.stabHand = ap.handNo; myCheck = false; }
       }
       const myBetIdx = acts.findIndex(a => a.seat === me && (a.action === 'bet' || a.action === 'raise'));
-      if (myBetIdx >= 0) { N.myBets++; const yourReply = acts.slice(myBetIdx + 1).find(a => a.seat === you); if (yourReply?.action === 'fold') N.foldsToMe++; }
+      if (myBetIdx >= 0) { N.myBets++; const yourReply = acts.slice(myBetIdx + 1).find(a => a.seat === you); if (yourReply?.action === 'fold') { N.foldsToMe++; N.foldToMeHand = ap.handNo; } }
     }
     // pots between us: both of us put money in after preflop or both reached showdown
     const net = ev.net || {};
@@ -58,6 +58,7 @@ export class Notebook {
     const youWon = (net[you] ?? 0) > 0, iWon = (net[me] ?? 0) > 0;
     N.yourStreak = youWon ? N.yourStreak + 1 : 0;
     if (!bothIn) return;
+    N.bothHand = ap.handNo;
     const potBB = Object.values(net).filter(x => x > 0).reduce((a, b) => a + b, 0) / bb;
     const amount = Object.values(net).filter(x => x > 0).reduce((a, b) => a + b, 0);
     const myLoss = Math.max(0, -(net[me] ?? 0));
@@ -90,20 +91,20 @@ const RULES = [
   // ---- big pot just now
   { id: 'lost_big', who: 'Duke', score: 7, once: 6, test: f => f.E?.kind === 'lost_big' && f.E.lossAmount >= 20 * f.bb && { amt: f.fmt(f.E.lossAmount) },
     lines: ['Fine. Take my {amt}. I\'ll be back for it.', '{amt}. I spend that on valet. Deal the cards.', 'There goes {amt}. You\'re welcome.'] },
-  { id: 'won_big', who: 'Duke', score: 7, once: 6, test: f => f.E?.kind === 'won_big' && { amt: f.fmt(f.E.amount), mine: handName(f.E.mine) },
+  { id: 'won_big', who: 'Duke', score: 7, once: 20, test: f => f.E?.kind === 'won_big' && { amt: f.fmt(f.E.amount), mine: handName(f.E.mine) },
     lines: ['Thank you kindly. Put it on my tab.', '{mine}. Never fold a winner.', 'That\'s what {mine} looks like, friend.'] },
   { id: 'lost_big', who: 'Lena', score: 7, once: 6, test: f => f.E?.kind === 'lost_big' && f.E.lossAmount >= 15 * f.bb && { amt: f.fmt(f.E.lossAmount) },
     lines: ['That was {amt}. That was a lot of my {amt}.', 'Okay. I\'m fine. That\'s fine.'] },
-  { id: 'won_big', who: 'Lena', score: 7, once: 6, test: f => f.E?.kind === 'won_big' && { mine: handName(f.E.mine) },
+  { id: 'won_big', who: 'Lena', score: 7, once: 20, test: f => f.E?.kind === 'won_big' && { mine: handName(f.E.mine) },
     lines: ['Sorry. I actually had it that time.', 'I had {mine}. I promise I don\'t always.'] },
   // ---- patterns tonight (need enough evidence, said once a night)
-  { id: 'stabs', who: 'Duke', score: 6, once: 'night', test: f => f.N.stabs >= 3 && f.N.stabs / Math.max(1, f.N.iChecked) > .45 && { n: num(f.N.stabs) },
+  { id: 'stabs', who: 'Duke', score: 6, once: 'night', test: f => f.N.stabHand === f.hand && f.N.stabs >= 3 && f.N.stabs / Math.max(1, f.N.iChecked) > .45 && { n: num(f.N.stabs) },
     lines: ['That\'s {n} times you\'ve bet when I checked. I see you.', 'Every time I check, you bet. That\'s {n} now.'] },
-  { id: 'stabs', who: 'Lena', score: 6, once: 'night', test: f => f.N.stabs >= 3 && f.N.stabs / Math.max(1, f.N.iChecked) > .45 && { n: num(f.N.stabs) },
+  { id: 'stabs', who: 'Lena', score: 6, once: 'night', test: f => f.N.stabHand === f.hand && f.N.stabs >= 3 && f.N.stabs / Math.max(1, f.N.iChecked) > .45 && { n: num(f.N.stabs) },
     lines: ['You bet every time I check. {n} times now. I\'m keeping track.', 'I checked, you bet. Again. That\'s {n}.'] },
-  { id: 'folds_to_me', who: 'Duke', score: 5, once: 'night', test: f => f.N.foldsToMe >= 4 && f.N.foldsToMe / Math.max(1, f.N.myBets) > .6 && { n: num(f.N.foldsToMe) },
+  { id: 'folds_to_me', who: 'Duke', score: 5, once: 'night', test: f => f.N.foldToMeHand === f.hand && f.N.foldsToMe >= 4 && f.N.foldsToMe / Math.max(1, f.N.myBets) > .6 && { n: num(f.N.foldsToMe) },
     lines: ['You\'ve folded to me {n} times tonight. I\'m going to keep betting.', '{n} folds. Keep \'em coming.'] },
-  { id: 'folds_to_me', who: 'Lena', score: 5, once: 'night', test: f => f.N.foldsToMe >= 3 && f.N.foldsToMe / Math.max(1, f.N.myBets) > .6 && { n: num(f.N.foldsToMe) },
+  { id: 'folds_to_me', who: 'Lena', score: 5, once: 'night', test: f => f.N.foldToMeHand === f.hand && f.N.foldsToMe >= 3 && f.N.foldsToMe / Math.max(1, f.N.myBets) > .6 && { n: num(f.N.foldsToMe) },
     lines: ['You keep folding to me. That\'s... new. I like it.'] },
   { id: 'your_streak', who: 'Duke', score: 4, once: 'night', test: f => f.N.yourStreak >= 3 && { n: num(f.N.yourStreak) },
     lines: ['{n} pots in a row. Somebody check the deck.', '{N} straight. Save some for the rest of us.'] },
@@ -114,7 +115,7 @@ const RULES = [
   { id: 'night_down', who: 'Lena', score: 3, once: 'night', test: f => f.N.netBB <= -40 && { amt: f.fmt(-f.N.netBB * f.bb) },
     lines: ['I\'m down {amt} to you tonight. I\'m going to need a minute.'] },
   // ---- what they've noticed about you, as a number (only once they've seen enough)
-  { id: 'your_vpip', who: 'Lena', score: 4, once: 'ever', test: f => f.m && f.m.handsSeen >= 40 && (f.m.get('vpip') > .4 || f.m.get('vpip') < .18) && { pct: Math.round(100 * f.m.get('vpip') / 5) * 5, word: f.m.get('vpip') > .4 ? 'a lot of' : 'hardly any' },
+  { id: 'your_vpip', who: 'Lena', score: 4, once: 'ever', test: f => f.N.bothHand === f.hand && f.m && f.m.handsSeen >= 40 && (f.m.get('vpip') > .4 || f.m.get('vpip') < .18) && { pct: Math.round(100 * f.m.get('vpip') / 5) * 5, word: f.m.get('vpip') > .4 ? 'a lot of' : 'hardly any' },
     lines: ['You play {word} hands. Like, {pct}% of them? I\'ve been counting.'] },
 ];
 

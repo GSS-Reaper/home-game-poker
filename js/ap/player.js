@@ -432,7 +432,23 @@ export class AP {
       // only say it out loud once there's real evidence (25+ hands together), when the numbers back it up
       // (no "tight player" to someone playing 40% of hands), and when nobody else at the table already said it
       const said = this.director ? (this.director.saidReads ??= new Set()) : new Set();
+      // and only right after a hand where it's true between the two of you (a player who sat out says nothing about "when I check")
+      const acts = h.acts, post = acts.filter(a => a.street !== 'preflop');
+      const youActs = post.filter(a => a.seat === hs), myActs = post.filter(a => a.seat === me);
+      const together = youActs.length > 0 && myActs.length > 0;
+      const after = (mine, yours) => post.some((a, i) => a.seat === me && mine(a) && post.slice(i + 1).find(b => b.seat === hs && b.street === a.street && yours(b)));
+      const fits = {
+        always_stabs: () => after(a => a.action === 'check', b => b.action === 'bet' || b.action === 'raise'),
+        folds_to_pressure: () => after(a => a.action === 'bet' || a.action === 'raise', b => b.action === 'fold'),
+        calls_everything: () => after(a => a.action === 'bet' || a.action === 'raise', b => b.action === 'call'),
+        bluffs_big: () => together && youActs.some(a => a.action === 'bet' || a.action === 'raise'),
+        big_means_strong: () => together && youActs.some(a => a.action === 'bet' || a.action === 'raise'),
+        raise_means_monster: () => together && youActs.some(a => a.action === 'raise'),
+        snap_is_weak: () => together,
+        tight_player: () => acts.some(a => a.seat === hs && a.street === 'preflop' && a.action !== 'fold') && acts.some(a => a.seat === me && a.street === 'preflop' && a.action !== 'fold'),
+      };
       for (const k of m.validated()) {
+        if (!(fits[k]?.() ?? together)) continue;
         if (!m.hyp[k].announced && m.handsSeen >= 25 && (READ_CHECK[k]?.(m) ?? true) && !said.has(k) && this.rng.next() < .5 + .4 * this.traits.chattiness) {
           m.hyp[k].announced = true; said.add(k);
           this.pending.push([`adapt_${k}`, { p: 1 }]);
