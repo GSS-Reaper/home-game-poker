@@ -3,6 +3,9 @@
 // Odds are worked out by dealing the rest of the hand out many times against the hands each opponent was likely to hold.
 import { evaluate, category, rank, suit, RNG, RANKS } from '../engine/cards.js';
 import { preflopPct, drawInfo, handClass, boardTexture } from '../ap/perception.js';
+import { postflopSizing, preflopSizing } from './sizing.js';
+import { pressureLens } from './aggression.js';
+import { lineLens, scareCard } from './story.js';
 
 const RANK_WORD = ['two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'jack', 'queen', 'king', 'ace'];
 const PLURAL = r => r === 4 ? 'sixes' : RANK_WORD[r] + 's';
@@ -137,17 +140,18 @@ export function reviewHand(hand, tracker) {
   const n = Object.keys(names).length;
   const dealt = Object.keys(names).map(Number).filter(s => (start?.stacks?.[s] ?? 0) > 0);
   const folded = new Set(); let board = []; let street = 'preflop';
-  const aggressors = new Set(), callersPre = new Set(); let raisedPre = 0; let streetAgg = null; let lastRaiseTo = 0; let youRaisedPre = false; let youBetStreet = {}; const seenRead = new Set();
+  const aggressors = new Set(), callersPre = new Set(); let raisedPre = 0; let streetAgg = null; let lastRaiseTo = 0; let youRaisedPre = false; let youBetStreet = {}; const seenRead = new Set(); let facingTo = 0; let checkedSt = new Set(); const myLine = []; let boardBefore = [];
   const steps = [];
   // seats in the order they act after the flop (left of the button first)
   const order = []; for (let k = 1; k <= n; k++) order.push((button + k) % n);
   const ix = s => order.indexOf(s);
   for (const e of ev) {
-    if (e.type === 'board') { board = e.board?.slice() ?? board; street = e.street; streetAgg = null; continue; }
+    if (e.type === 'board') { boardBefore = board.slice(); board = e.board?.slice() ?? board; street = e.street; streetAgg = null; facingTo = 0; checkedSt = new Set(); continue; }
     if (e.type !== 'action') continue;
     if (e.seat !== 0) {
       if (e.action === 'fold') folded.add(e.seat);
-      if (e.action === 'bet' || e.action === 'raise') { aggressors.add(e.seat); streetAgg = e.seat; if (e.street === 'preflop') { raisedPre++; lastRaiseTo = e.to; } }
+      if (e.action === 'check') checkedSt.add(e.seat);
+      if (e.action === 'bet' || e.action === 'raise') { aggressors.add(e.seat); streetAgg = e.seat; facingTo = e.to ?? facingTo; if (e.street === 'preflop') { raisedPre++; lastRaiseTo = e.to; } }
       if (e.action === 'call' && e.street === 'preflop') callersPre.add(e.seat);
       continue;
     }
@@ -239,25 +243,21 @@ export function reviewHand(hand, tracker) {
     if (pre) {
       const p = preflopPct(you);
       if (action === 'raise' || action === 'bet') {
-        const xbb = to / bb, limpers = [...callersPre].filter(s => !aggressors.has(s)).length;
-        if (raisedPre === 0) {
-          const std = 3 + limpers;
-          if (xbb < std - .8) tune.push(`Your raise was on the small side (${+xbb.toFixed(1)} BB). About ${std} BB${limpers ? ` (3, plus 1 for each of the ${limpers} player${limpers > 1 ? 's' : ''} who just called)` : ''} makes weaker hands pay more to see a flop.`);
-          else if (xbb > std + 2.5 && to < (start?.stacks?.[0] ?? 1e9)) tune.push(`That raise was big (${+xbb.toFixed(1)} BB). About ${std} BB does the same job and loses less when someone has a monster.`);
-        } else if (raisedPre >= 1 && lastRaiseTo) {
-          const r = to / lastRaiseTo;
-          if (r < 2.4 && to < (start?.stacks?.[0] ?? 1e9)) tune.push(`Your re-raise was small (${r.toFixed(1)}× their raise). Around 3× gives them a real decision instead of an easy call.`);
-        }
+        const limpers = [...callersPre].filter(s => !aggressors.has(s)).length;
+        const live2 = dealt.filter(s => s !== 0 && !folded.has(s));
+        const loose = live2.length && live2.reduce((a, s) => a + tracker.read(names[s]).vpip, 0) / live2.length > .42;
+        st.sizing = preflopSizing({ to, bb, raisedPre, lastRaiseTo, limpers, coldCallers: raisedPre === 1 ? [...callersPre].filter(s => !aggressors.has(s)).length : 0,
+          blind: start?.sbSeat === 0 || start?.bbSeat === 0, loose, allin: !!e.allin, stack: start?.stacks?.[0], p });
         youRaisedPre = true;
       }
       if (action === 'call' && raisedPre > 0 && p >= .93 && st.kind !== 'flat_premium') tune.push(`With a hand this strong, re-raising builds the pot while you're likely ahead${calls ? `, and ${main.name} doesn't fold much` : ''}.`);
       if (action === 'call' && raisedPre > 0 && p < .8 && ix(0) < n - 2) tune.push(`You'll act first on every later street in this spot, which makes medium hands harder to play. Hands like this do better from the last seats.`);
     } else {
-      const size = amt / Math.max(1, pot);
-      if ((action === 'bet' || action === 'raise') && eq >= .7) {
-        if (size < .45 && calls) tune.push(`Bet bigger. ${main.name} calls a lot (played ${mr.st.vpip} of ${mr.n} hands tonight), and with a hand this good a bet of about two-thirds of the pot gets paid more.`);
-        else if (size < .4 && drawy && e.street !== 'river') tune.push(`This board has ${tex.flushPossible ? 'flush' : 'straight'} draws on it. A bigger bet (half to two-thirds of the pot) makes them pay to chase.`);
-        else if (size > 1.1 && folds) tune.push(`${main.name} folds to bets often, so an oversized bet mostly gets called by better hands. Half the pot keeps weaker hands in.`);
+      if (action === 'bet' || action === 'raise') {
+        const fair = 1 / (opps.length + 1);
+        st.sizing = postflopSizing({ action, amt, to, pot, bb, eq, strong: eq >= Math.max(.62, fair + .15), decent: eq >= fair + .03, draws: (o ?? 0) >= 8, outs: o ?? 0,
+          river: e.street === 'river', drawy, tex, opps, main, mr, calls, folds, facingTo: action === 'raise' ? facingTo : 0, allin: !!e.allin,
+          foldReq: opps.reduce((a, x) => a * tracker.read(x.name).foldRate, 1) });
       }
       if (action === 'call' && eq >= .85 && e.street === 'river') tune.push(`Your hand was strong enough to raise. On the river, a raise here usually gets paid by a worse hand that's already invested.`);
       if (action === 'call' && (o ?? 0) >= 8 && e.street !== 'river' && folds) tune.push(`${main.name} folds to bets ${pct(mr.foldRate)} of the time tonight, so raising with your draw (a semi-bluff) could win the pot right now, with your ${o} outs as a backup.`);
@@ -267,6 +267,41 @@ export function reviewHand(hand, tracker) {
       if (action === 'check' && e.street === 'flop' && youRaisedPre && opps.length === 1 && eq >= .35 && eq < .7) tune.push(`You raised before the flop, so a follow-up bet now is believable and often wins the pot straight away.`);
       if (action === 'fold' && st.verdict === 'good' && need > 0 && eq >= need - .05) tune.push(`This was close. Folding is fine, but it was nearly a call.`);
       if (action === 'fold' && mr && mr.shownBig.length >= 2 && mr.bluffy >= .4) tune.push(`Keep in mind ${main.name} has shown bluffs after big bets tonight, so against them a call is closer than the raw odds suggest.`);
+    }
+    // ---- push or hold back? (fold equity: when a bet makes something happen, and when it doesn't)
+    {
+      const prevSt = { turn: 'flop', river: 'turn' }[e.street];
+      const preOrder = order.slice(2).concat(order.slice(0, 2));
+      const behind = pre ? live.filter(s => preOrder.indexOf(s) > preOrder.indexOf(0)).map(s => ({ name: names[s], vpip: tracker.read(names[s]).vpip })) : [];
+      st.push = pressureLens({ pre, action, pot, toCall, bb, eq, opps: opps.map(x => x.name), foldRates: opps.map(x => tracker.read(x.name).foldRate),
+        lastToAct, checkedTo: !pre && toCall === 0 && opps.some(x => checkedSt.has(x.seat)), initiative: !pre && ((e.street === 'flop' && youRaisedPre) || (prevSt && youBetStreet[prevSt])),
+        tex, street: e.street, outs: o ?? 0, behind, late: pre && ix(0) >= n - 3 && start?.sbSeat !== 0 && start?.bbSeat !== 0, blind: start?.sbSeat === 0,
+        p: pre ? preflopPct(you) : null, limpers: [...callersPre].filter(s => !aggressors.has(s)).length, raisedPre, allin: !!e.allin });
+      const P = st.push;
+      if (P && (st.kind === 'bluff_ok' || st.kind === 'bluff_bad')) {
+        const multiN = opps.length;
+        if (P.call === 'push') Object.assign(st, { kind: 'bluff_ok', verdict: 'good', title: 'A good spot to bluff' });
+        else if (P.call === 'hold') Object.assign(st, { kind: 'bluff_bad', verdict: weight > 1 ? 'leak' : 'ok', title: multiN > 1 ? 'Bluffed into several players' : 'A bluff that was unlikely to work' });
+        else Object.assign(st, { kind: 'bluff_ok', verdict: 'good', title: 'A borderline bluff' });
+        st.why = `With ${words} you were behind (you'd win ${oneIn(eq)} if called), so this bet needed folds to make money.`;
+      }
+      if (P && !P.fits) {
+        if (P.call === 'push' && P.youDid === 'passive') st.title = { fold: 'Folded a pot you could have taken', check: 'Checked when a bet would likely win it', call: 'Called when a raise would likely win it' }[action] ?? st.title;
+        else if (P.call === 'hold' && P.youDid === 'aggressive' && st.kind !== 'bluff_bad') st.title = `${st.title} — but pushing here rarely works`;
+        if (st.verdict === 'good') st.verdict = 'tune';
+      }
+    }
+    // ---- how this action follows from your earlier ones (the story your line tells)
+    {
+      const fair = 1 / (opps.length + 1), vName = villain ?? (opps.length === 1 ? opps[0].name : null);
+      st.line = lineLens({ line: myLine, street: e.street, action, frac: pot ? amt / Math.max(1, pot) : null, facing: pre ? raisedPre > 0 : toCall > 0,
+        strong: !pre && eq >= Math.max(.62, fair + .15), decent: pre ? eq >= .5 : eq >= fair + .03, draw: (o ?? 0) >= 8 && e.street !== 'river', eq,
+        opps: opps.map(x => x.name), villain: vName, vRead: vName ? tracker.read(vName) : null, scare: pre ? null : scareCard(boardBefore, board),
+        preRole: myLine.some(x => x.street === 'preflop' && x.action === 'raise') ? 'raiser' : myLine.some(x => x.street === 'preflop' && x.action === 'call') ? 'caller' : null,
+        multi: opps.length > 1, checkedThisStreet: opps.some(x => checkedSt.has(x.seat)), river: e.street === 'river', allin: !!e.allin, pushCall: st.push?.call ?? null });
+      if (st.line && st.line.fits === false && st.verdict === 'good') st.verdict = 'tune';
+      myLine.push({ street: e.street, action, frac: pot ? amt / Math.max(1, pot) : null, facing: pre ? raisedPre > 0 : toCall > 0,
+        reraise: pre && raisedPre > 0 && action === 'raise', checkRaise: action === 'raise' && myLine.some(x => x.street === e.street && x.action === 'check') });
     }
     // say what you were actually facing, so each note is about this hand, not poker in general
     if (!pre && toCall > 0 && villain) {
@@ -282,7 +317,8 @@ export function reviewHand(hand, tracker) {
     if (st.read) { if (seenRead.has(villain)) st.read = null; else seenRead.add(villain); }
     if (st.tune0) { tune.unshift(st.tune0); delete st.tune0; }
     st.tune = tune;
-    if (tune.length && st.verdict === 'good') st.verdict = 'tune';
+    if ((tune.length || st.sizing?.off) && st.verdict === 'good') st.verdict = 'tune';
+    st.idea = IDEAS[st.kind] ?? null;
     // ---- what the coach's memory of you needs: which skill this was, what would have been better, roughly what it cost
     {
       const p = pre ? preflopPct(you) : null;
@@ -311,6 +347,35 @@ function verbFor(e, bb) {
   const st = e.street[0].toUpperCase() + e.street.slice(1);
   return `${st}: you ${a === 'fold' ? 'folded' : a === 'check' ? 'checked' : a === 'call' ? `called ${x} BB` : a === 'bet' ? `bet ${x} BB` : `raised to ${t} BB`}${e.allin ? ' (all-in)' : ''}`;
 }
+// the principle behind each kind of decision, explained (shown under the hand-specific note)
+const IDEAS = {
+  fold_strong_pre: 'The best starting hands make most of a winning player\'s profit. Folding one when nobody has shown strength gives up a spot where you\'re a big favourite — those spots are rare, so each one matters.',
+  tight: 'Folding is never a disaster, but every time the price is right and you fold, you give up a small edge. Small edges, taken over and over, are what winning looks like.',
+  call_pre: 'Calling before the flop is fine when the hand plays well after it: pairs that can make three of a kind, suited and connected cards that can make flushes and straights. The weaker the hand, the more it needs a good price and position.',
+  flat_premium: 'With the very best hands, the money you make comes from getting more chips in before the flop, while weaker hands still want to play. Just calling lets the raiser see a cheap flop that might beat you.',
+  limp_strong: 'Strong hands win more in bigger pots against fewer players. Just calling keeps the pot small and lets several weaker hands in cheaply, any of which might outdraw you.',
+  call_loose_pre: 'The hands that raise are stronger than average, so the hands that call them need to be stronger too. Weak hands against a raise usually make second-best hands — the most expensive kind.',
+  call_dominated: 'Hands like king-seven are dangerous against a raise because when you pair your king, the raiser often has a king with a better second card. You win small pots and lose big ones.',
+  limp_weak: 'Just calling the big blind ("limping") with a weak hand is the most common leak in home games: you invite raises you can\'t call, and when you do see a flop you\'re playing a weak hand against several others.',
+  limp_ok: 'Raising instead of limping gives you two ways to win: everyone folds right away, or you play a pot with the initiative — you were the one who showed strength, so a bet after the flop is believable.',
+  sb_complete: 'The small blind is the worst seat at the table after the flop, because you act first every time. Weak hands lose more there than anywhere else.',
+  raise_pre: 'Raising good hands is the backbone of winning poker: it builds pots when you\'re ahead and wins small pots uncontested.',
+  raise_loose_pre: 'From early seats, more players still to act means more chances someone behind you has a real hand. Your raising hands should get stronger the earlier you are.',
+  fold_good_odds: 'Every call is a price question: how much it costs compared with how much is in the pot. When the pot offers more than enough, folding throws away money even if you lose this particular time.',
+  fold_post: 'Good folds don\'t feel like winning, but they\'re where much of the profit comes from: every bet you don\'t pay off with a losing hand is money kept.',
+  call_no_odds: 'A call has to win often enough to pay for itself. If the bet is half the pot, you need to win 1 time in 4; pot-sized needs 1 in 3. Calling for less than that loses money over time, even though it sometimes wins.',
+  call_strong: 'When you\'re well ahead with cards still to come, raising does two things: it makes weaker hands pay more, and it charges draws the wrong price to chase.',
+  call_post: 'This is what a good call looks like: you compared the price with how often you\'d win, and the price was right.',
+  missed_value: 'Strong hands make money only when someone pays them off. A check with the best hand lets worse hands off the hook (and, before the river, gives draws a free chance to beat you).',
+  check_strong: 'Waiting for someone else to bet works only against aggressive players. Against most home-game players, the one who bets first gets paid.',
+  check: 'Checking medium hands is a skill: it keeps the pot small when you might be behind, and lets weaker hands catch up a little or bluff into you.',
+  value_bet: 'Value betting is betting because you\'re ahead and want worse hands to call. It\'s the single biggest source of profit in home games, where players call too much.',
+  bet_ok: 'A bet with a decent hand does double duty: worse hands may call, and draws have to pay to chase. The catch is sizing — keep it modest so that only better hands are happy to play a big pot.',
+  semibluff: 'A semi-bluff wins two ways: they fold now, or you hit your draw later. That\'s why betting a draw is often better than checking it.',
+  bluff_ok: 'Good bluffs are aimed at a single player who folds often, in a spot where your bet tells a believable story.',
+  bluff_bad: 'Bluffs only work against people who fold. In home games most players call too much, so the profitable adjustment is to bluff less and bet your good hands more.',
+};
+
 const TIPS = {
   fold_strong_pre: 'Raise your best starting hands every time nobody has raised yet.',
   flat_premium: 'With aces, kings, queens or ace-king, re-raise when someone raises in front of you.',

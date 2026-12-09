@@ -86,7 +86,29 @@ export function makeCoachUI({ $, esc, modal, toast, cardHTML, game, model, getAP
       ${st ? `<h3 class="cz-h">${esc(st.name)}</h3><p class="cz-p">${esc(st.gloss)}</p>` : ''}
       <div class="cz-nums">${N.map(x => `<div class="cz-num"><div class="cz-nl">${esc(x.label)}</div>
         <div class="cz-nv"><b>${x.ratio ? x.value.toFixed(1) : pct(x.value)}</b> <span class="cz-tag ${x.judge}">${word[x.judge]}</span></div>
-        <div class="cz-ns">solid players: ${x.ratio ? `${x.lo}–${x.hi}` : `${pct(x.lo)}–${pct(x.hi)}`} · ${x.n} ${x.ratio ? 'actions' : 'chances'}</div></div>`).join('')}</div></div>`;
+        <div class="cz-ns">solid players: ${x.ratio ? `${x.lo}–${x.hi}` : `${pct(x.lo)}–${pct(x.hi)}`} · ${x.n} ${x.ratio ? 'actions' : 'chances'}</div></div>`).join('')}</div>${pushHTML()}${sizesHTML()}</div>`;
+  }
+  // when to push: how often you took the spots where pressure works, and how often you forced it where it doesn't
+  function pushHTML() {
+    const z = model.d.pushes; if (!z || z.push + z.hold < 8) return '';
+    const took = z.push ? z.pushTaken / z.push : null, forced = z.hold ? z.holdForced / z.hold : null;
+    const a = took == null ? '' : `<p class="cz-p">When a bet would likely have taken the pot, you bet <b>${pct(took)}</b> of the time (${z.pushTaken} of ${z.push}).${took < .5 ? ' You\'re leaving pots on the table that nobody else wanted.' : took > .8 ? ' You spot these well.' : ''}</p>`;
+    const b = forced == null ? '' : `<p class="cz-p">When pushing was unlikely to work, you pushed anyway <b>${pct(forced)}</b> of the time (${z.holdForced} of ${z.hold}).${forced > .3 ? ' That\'s trying to make something happen when the table won\'t let you.' : forced < .1 ? ' Good discipline.' : ''}</p>`;
+    return `<div class="eyebrow" style="margin-top:12px">Pushing your luck</div>${a}${b}`;
+  }
+  // how big you bet, by what the bet was for, against the range that fits those spots
+  function sizesHTML() {
+    const Z = model.d.sizes ?? {};
+    const rows = [['preflop', 'Opening raises'], ['preflop_raise', 'Re-raises before the flop'], ['value', 'Value bets'], ['thin', 'Bets with medium hands'], ['semi', 'Semi-bluffs'], ['bluff', 'Bluffs'], ['value_raise', 'Raises for value']]
+      .map(([k, t]) => [t, Z[k]]).filter(([, z]) => z && z.n >= 4);
+    if (!rows.length) return '';
+    const v = (z, x) => z.unit === 'pot' ? pct(x) + ' of the pot' : z.unit === 'x' ? x.toFixed(1) + '× their bet' : x.toFixed(1) + ' BB';
+    return `<div class="cz-sizes"><div class="eyebrow" style="margin-top:12px">Your bet sizes</div>${rows.map(([t, z]) => {
+      const judge = z.avg < z.lo * .85 ? 'low' : z.avg > z.hi * 1.25 ? 'high' : 'ok';
+      const offN = z.small + z.big;
+      return `<div class="cz-num"><div class="cz-nl">${t}</div><div class="cz-nv"><b>${v(z, z.avg)}</b> <span class="cz-tag ${judge}">${judge === 'low' ? 'small' : judge === 'high' ? 'big' : 'about right'}</span></div>
+        <div class="cz-ns">fits these spots: ${v(z, z.lo)}–${v(z, z.hi)} · ${z.n} bets${offN ? ` · ${z.small ? `${z.small} too small` : ''}${z.small && z.big ? ', ' : ''}${z.big ? `${z.big} too big` : ''}` : ''}</div></div>`;
+    }).join('')}<p class="muted small cz-note">The right size depends on the spot (the board, who you're against, what the bet is for), so the range shown is the average of what fit the spots you were actually in.</p></div>`;
   }
 
   function pracLine() {
@@ -105,11 +127,10 @@ export function makeCoachUI({ $, esc, modal, toast, cardHTML, game, model, getAP
   // rules 206, 211: how much the coach says, and whether it asks first
   function prefsCard() {
     const p = model.d.prefs, cur = p.detail ?? 'auto';
-    const opt = (k, t) => `<button class="cz-seg ${cur === k ? 'on' : ''}" data-cz="detail:${k}">${t}</button>`;
+    const opt = (k, t) => `<button class="cz-seg ${(cur === 'short' ? 'short' : 'full') === k ? 'on' : ''}" data-cz="detail:${k}">${t}</button>`;
     return `<div class="card cz-card"><div class="eyebrow">How the coach talks to you</div>
-      <div class="cz-row"><span>Hand reviews</span><span class="cz-segs">${opt('full', 'Full')}${opt('auto', 'Auto')}${opt('short', 'Short')}</span></div>
-      <p class="muted small cz-note">Auto explains everything while you're new (${model.phase === 'new' ? 'that\'s you, for now' : 'you\'re past that'}), then only the decisions that cost you, with smaller notes tucked away.</p>
-      <div class="cz-row"><span>Ask how I think I played first</span><button class="cz-seg ${p.ask ? 'on' : ''}" data-cz="ask">${p.ask ? 'On' : 'Off'}</button></div>
+      <div class="cz-row"><span>Hand reviews</span><span class="cz-segs">${opt('full', 'Full')}${opt('short', 'Short')}</span></div>
+      <p class="muted small cz-note">Full explains every decision: the reasoning, the principle behind it, the bet size and the numbers. Short keeps the costly decisions in full and tucks smaller notes away.</p>
       ${model.d.disputes ? `<p class="muted small cz-note">You've disagreed with the coach ${model.d.disputes} time${model.d.disputes === 1 ? '' : 's'}; those decisions don't count against you.</p>` : ''}</div>`;
   }
 
@@ -173,8 +194,8 @@ export function makeCoachUI({ $, esc, modal, toast, cardHTML, game, model, getAP
     const set = model.practiceSet(6, topic);
     if (!set.length) { toast('Nothing to practise right now.'); return; }
     let i = 0, right = 0, surprises = 0;
-    const label = (a, s) => a === 'call' ? `Call ${bbTxt(s.toCall, s.bb)}` : a === 'raise' && !(s.toCall > 0) && s.street !== 'preflop' ? 'Bet' : ACT[a];
-    const bestTxt = (x) => x.answer === 'raise' && !(x.spot.toCall > 0) && x.spot.street !== 'preflop' ? 'Bet' : ACT[x.answer];
+    const label = (a, s) => s.sizeOpts ? s.sizeOpts[a] : a === 'call' ? `Call ${bbTxt(s.toCall, s.bb)}` : a === 'raise' && !(s.toCall > 0) && s.street !== 'preflop' ? 'Bet' : ACT[a];
+    const bestTxt = (x) => x.spot.sizeOpts ? x.spot.sizeOpts[x.answer] : x.answer === 'raise' && !(x.spot.toCall > 0) && x.spot.street !== 'preflop' ? 'Bet' : ACT[x.answer];
     const sitTxt = s => {
       const bb = s.bb, facing = s.toCall > 0;
       return s.street === 'preflop'
@@ -191,8 +212,8 @@ export function makeCoachUI({ $, esc, modal, toast, cardHTML, game, model, getAP
         <div class="co-cards cz-spotcards"><span class="co-lbl">You</span>${cards(s.you)}${s.board?.length ? `<span class="co-lbl">Board</span>${cards(s.board)}` : ''}</div>
         <p class="cz-sit"><b>${street}</b>, ${s.pos === 'last to act' ? 'you act last' : s.pos === 'first or middle to act' ? 'others act after you' : `you're in ${esc(s.pos)}`}. ${sitTxt(s)}${against}</p>
         ${s.read ? `<p class="co-read" style="margin-left:0">${esc(s.read)}</p>` : ''}
-        <p class="cz-q">What do you do?</p>
-        <div class="cz-acts">${s.opts.map(a => `<button class="btn" data-cx="pick" data-a="${a}">${label(a, s)}</button>`).join('')}</div>
+        <p class="cz-q">${s.sizeOpts ? `${esc(s.sizeQ ?? '')} How much?` : 'What do you do?'}</p>
+        <div class="cz-acts${s.sizeOpts ? ' cz-col' : ''}">${s.opts.map(a => `<button class="btn" data-cx="pick" data-a="${a}">${label(a, s)}</button>`).join('')}</div>
         <div class="cz-sure hidden"><p class="cz-q small">How sure are you?</p><div class="cz-acts"><button class="btn primary" data-act="sure">I'm sure</button><button class="btn" data-act="guess">Not sure</button></div></div>`,
       { sure: () => reveal(x, choice, true), guess: () => reveal(x, choice, false) });
       setHooks({ pick: b => {
@@ -274,7 +295,7 @@ export function makeCoachUI({ $, esc, modal, toast, cardHTML, game, model, getAP
     } });
     return {
       top: `${ratingLine(rating)}${focusHit ? `<div class="co-focus">🎯 Your focus: <b>${esc(TOPICS[f.topic].title)}</b></div>` : ''}${(r.personal ?? []).map(x => `<p class="co-personal">${esc(x)}</p>`).join('')}`,
-      step: st => `${st.history ? `<p class="co-hist">📈 ${esc(st.history)}</p>` : ''}${(st.verdict === 'leak' || st.verdict === 'ok') && st.decId ? (disputed.has(st.decId) ? '<span class="cz-disdone">You disagreed with this one.</span>' : `<button class="cz-dis" data-cx="dis" data-id="${esc(st.decId)}">I disagree</button>`) : ''}`,
+      step: st => `${st.history && !(st.pattern && /^Pattern:/.test(st.history)) ? `<p class="co-hist">📈 ${esc(st.history)}</p>` : ''}${(st.verdict === 'leak' || st.verdict === 'ok') && st.decId ? (disputed.has(st.decId) ? '<span class="cz-disdone">You disagreed with this one.</span>' : `<button class="cz-dis" data-cx="dis" data-id="${esc(st.decId)}">I disagree</button>`) : ''}`,
       close: st => st.verdict === 'ok' && (st.cost ?? 0) < .5,
       small: st => model.isSmall(st),
     };

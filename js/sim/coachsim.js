@@ -39,6 +39,9 @@ while (hands < N) {
         if (r) { reviews++; steps += r.steps.length; }
         model.addHand(cur, r, { handNo: k + 1, think: [] });
         if (process.env.LINES && r && hands > 300) { for (const st of r.steps) if (st.history) lines.push(st.history); for (const x of r.personal ?? []) lines.push('* ' + x); }
+        if (process.env.SIZES && r) for (const st of r.steps) if (st.sizing && Math.random() < .03) console.log('\n['+st.verb+' | '+st.title+' | '+st.sizing.label+']\n'+st.sizing.text);
+        if (process.env.PUSH && r) for (const st of r.steps) if (st.push && Math.random() < .02) console.log('\n['+st.verb+' | '+st.title+' | '+st.push.label+' | diff '+st.push.diffBB+']\n'+st.push.text+'\nPATTERN: '+(st.pattern??''));
+        if (process.env.LINE && r) for (const st of r.steps) if (st.line && Math.random() < .04) console.log('\n['+st.verb+' | '+st.title+' | '+st.line.label+' | fits '+st.line.fits+']\n'+st.line.text);
         cur = null;
       }
     }] });

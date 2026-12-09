@@ -1,0 +1,99 @@
+// "Push or hold back?" — was this a spot to make something happen with a bet or raise, or a spot to stay out of the way?
+// Rough expected-value comparison of the aggressive option against the best passive one (check / call / fold), using:
+//  - fold equity: how often the bet wins right away (each opponent's fold rate tonight, adjusted for who checked,
+//    who has the initiative, scary boards, and the fact that a player who bet is less likely to fold to a raise);
+//  - equity when called (a caller's hand is stronger than average, so your chance drops unless you're well ahead);
+//  - position (hands out of position realise less of their equity).
+// Value hands (well ahead) are left to the value-bet checks; this lens is about pressure.
+// Returns { call: 'push'|'hold'|'close', youDid: 'aggressive'|'passive', fits: bool, label, text, diffBB, fe } or null.
+
+const pctTxt = x => `${Math.round(x * 100)}%`;
+const oneIn = p => p <= 0 ? 'almost never' : p >= .95 ? 'almost always' : `about 1 time in ${(1 / p).toFixed(p > .4 ? 1 : 0)}`;
+const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+const list = xs => xs.length <= 1 ? (xs[0] ?? '') : xs.slice(0, -1).join(', ') + ' and ' + xs.at(-1);
+
+export function pressureLens(x) {
+  const { pre, action, pot, toCall, bb, eq, opps, foldRates, lastToAct, checkedTo, initiative, tex, street, outs, behind, late, blind, p, limpers, raisedPre, allin, names } = x;
+  const aggressive = action === 'bet' || action === 'raise';
+  const youDid = aggressive ? 'aggressive' : 'passive';
+  const pros = [], cons = [];
+  let fe, EVagg, EVpass, betDesc, passDesc;
+
+  if (pre) {
+    // only "folded to you" spots: the steal
+    if (raisedPre > 0 || limpers > 0 || !(late || blind) || action === 'check') return null;
+    if (p >= .55) return null;                    // a hand that raises on its own merits; the preflop checks cover it
+    const defend = behind.map(b => clamp(.85 * b.vpip, .1, .9));
+    fe = defend.reduce((a, d) => a * (1 - d), 1);
+    const R = 2.5 * bb, P = pot;
+    const eqC = clamp(eq * .85, 0, 1);
+    EVagg = fe * P + (1 - fe) * (eqC * (P + 2 * R - (blind ? bb : 0)) * .8 - R);
+    EVpass = 0;
+    betDesc = 'a raise to about 2.5 big blinds'; passDesc = action === 'fold' ? 'folding' : 'just calling';
+    if (behind.length <= 2) pros.push(`only ${behind.length === 1 ? 'one player was' : 'the two blinds were'} left to act`);
+    const tight = behind.filter(b => b.vpip < .3), loose = behind.filter(b => b.vpip > .45);
+    if (tight.length) pros.push(`${list(tight.map(b => b.name))} ${tight.length > 1 ? 'play' : 'plays'} few hands (${tight.map(b => pctTxt(b.vpip)).join(', ')} tonight), so they usually fold`);
+    if (loose.length) cons.push(`${list(loose.map(b => b.name))} ${loose.length > 1 ? 'play' : 'plays'} lots of hands (${loose.map(b => pctTxt(b.vpip)).join(', ')}) and will often call or come over the top`);
+    if (late) pros.push('you were in a late seat, so if called you\'d act last after the flop');
+    if (blind) cons.push('from the small blind you\'ll act first after the flop if called');
+  } else {
+    if (eq >= .62 || allin) return null;          // value territory: the value-bet checks handle it
+    const facing = toCall > 0;
+    let base = foldRates.reduce((a, f) => a * f, 1);
+    if (!facing && checkedTo && opps.length === 1) { base += .1; pros.push(`${opps[0]} checked to you, which usually means a weak or medium hand`); }
+    if (initiative && !facing) { base += .07; pros.push('you raised before the flop, so a bet tells a believable story of a strong hand'); }
+    if ((tex.flushPossible || tex.paired || tex.straightPossible) && initiative) base += .04;
+    if (facing) { base *= .6; cons.push(`${opps.length === 1 ? opps[0] : 'someone'} already bet, which shows some interest — players fold much less to a raise after betting themselves`); }
+    if (street === 'river' && !facing) base -= .03;
+    fe = clamp(base, .02, .88);
+    const foldersTxt = opps.length === 1 ? `${opps[0]} has folded to bets ${pctTxt(foldRates[0])} of the time tonight` : null;
+    if (opps.length === 1) (foldRates[0] >= .5 ? pros : foldRates[0] <= .35 ? cons : pros).push(foldersTxt);
+    else cons.push(`there were ${opps.length} players still in — a bet only works if every one of them folds, which is much rarer`);
+    if (lastToAct) pros.push('you were last to act, so you\'d see what they did before every decision'); else cons.push('you were out of position — acting first makes it harder to follow through on later streets');
+    if (outs >= 8 && street !== 'river') pros.push(`you had ${outs} cards to improve, so even when called you can still win`);
+    else if (eq < .2) cons.push(`when called, your hand would rarely win (${oneIn(eq)})`);
+    const k = lastToAct ? .95 : .8;              // how much of your equity you actually realise
+    const eqC = eq * .7;
+    if (!facing) {
+      const B = .66 * pot;
+      EVagg = fe * pot + (1 - fe) * (eqC * (pot + 2 * B) * k - B);
+      EVpass = eq * pot * k;
+      betDesc = 'a bet of about two-thirds of the pot'; passDesc = 'checking';
+    } else {
+      const R = 3 * toCall, P = pot + toCall;      // pot including their bet
+      EVagg = fe * P + (1 - fe) * (eqC * (P + 2 * R - toCall) * k - R);
+      const EVcall = eq * k * (P + toCall) - toCall;
+      EVpass = Math.max(0, EVcall);
+      betDesc = 'a raise to about three times their bet'; passDesc = EVcall > 0 ? 'calling' : 'folding';
+    }
+  }
+  const diff = (EVagg - EVpass) / bb;
+  const thresh = Math.max(.6, .06 * pot / bb);
+  const call = diff > thresh ? 'push' : diff < -thresh ? 'hold' : 'close';
+  const fits = call === 'close' || (call === 'push') === aggressive;
+  const paras = [];
+  const lead = pre ? 'Everyone folded to you, so the question is whether to try to take the blinds.' : 'Beyond your cards, the question is whether a bet would make something happen — win the pot right now, without the best hand.';
+  paras.push(lead);
+  const why = [];
+  if (pros.length) why.push(`In favour of pushing: ${list(pros.filter(Boolean))}.`);
+  if (cons.length) why.push(`Against it: ${list(cons.filter(Boolean))}.`);
+  paras.push(why.join(' '));
+  const needFold = pre ? null : (toCall > 0 ? null : .66 / 1.66);
+  paras.push(`Roughly, ${betDesc} would win right away ${oneIn(fe)} (${pctTxt(fe)})${needFold ? `, and a bet that size needs to work ${pctTxt(needFold)} of the time to pay for itself on its own` : ''}${!pre && outs >= 8 && street !== 'river' ? ' — less, counting the times you hit when called' : ''}.`);
+  const amt = Math.abs(diff) < 1 ? 'a little' : `roughly ${Math.abs(diff).toFixed(Math.abs(diff) < 3 ? 1 : 0)} big blinds`;
+  const did = { fold: 'folded', check: 'checked', call: 'called', bet: 'bet', raise: 'raised' }[action] ?? action;
+  let label;
+  if (call === 'push') {
+    label = aggressive ? 'Good time to push' : 'A spot to push';
+    paras.push(aggressive ? `You ${did} — the right instinct. By the rough numbers that's worth ${amt} more than ${passDesc}, on average. Winning pots you don't have the best hand in is a big part of beating a table.`
+      : `You ${did}. By the rough numbers, ${betDesc.replace(/^a /, 'a ')} was worth ${amt} more on average than ${passDesc}. This is the kind of spot where pushing your luck makes money: the pot is there for whoever wants it most.`);
+  } else if (call === 'hold') {
+    label = aggressive ? 'Not a spot to push' : 'Right to hold back';
+    paras.push(aggressive ? `You ${did}. Here that's likely to cost ${amt} on average compared with ${passDesc}: it won't get enough folds, and when it's called you're usually behind. Aggression works when someone is likely to give up — not as a way to force a result.`
+      : `You ${did} — right. Pushing here would likely cost ${amt} on average: not enough folds, and too often behind when called.`);
+  } else {
+    label = 'Close either way';
+    paras.push(`It's close: pushing and ${passDesc} come out about the same by the rough numbers, so ${aggressive ? 'your bet' : `${did === 'folded' ? 'folding' : did === 'checked' ? 'checking' : 'calling'}`} is fine. Against players who fold more, push; against callers, don't.`);
+  }
+  return { call, youDid, fits, label, text: paras.join('\n\n'), diffBB: +diff.toFixed(1), fe };
+}

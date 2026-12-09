@@ -511,3 +511,16 @@ html { background: #0d0b0a; }
 .co-small { margin-top: 8px; } .co-small > summary { font-size: 13px; color: var(--muted); padding: 6px 0; }
 .co-self { background: #ffffff10 !important; color: var(--text) !important; }
 .rc-coach .linkish { display: block; margin-top: 6px; text-align: left; }
+/* coach v3.1: discursive reviews and bet sizing */
+.co-idea { font-size: 13.5px; line-height: 1.45; margin: 6px 0 0 32px; color: var(--muted); text-align: left; }
+.co-idea b { color: var(--text); font-weight: 600; }
+.co-size { margin: 8px 0 0 32px; padding: 8px 10px; border-radius: 10px; background: #ffffff0d; border-left: 3px solid #6fae7c; text-align: left; }
+.co-size.off { border-left-color: #d9a441; }
+.co-size-h { font-size: 13.5px; margin-bottom: 4px; }
+.co-size p { font-size: 13.5px; line-height: 1.45; margin: 4px 0 0; }
+.cz-acts.cz-col { flex-direction: column; }
+.cz-acts.cz-col .btn { width: 100%; }
+.cz-sizes .cz-num { margin-top: 6px; }
+.co-pattern { font-size: 13.5px; line-height: 1.45; margin: 8px 0 0 32px; text-align: left; color: var(--text); background: #5b7fb91f; border-radius: 10px; padding: 7px 10px; }
+.co-push { border-left-color: #6f9ed9; } .co-push.off { border-left-color: #d9a441; }
+.co-line { border-left-color: #a98bd6; } .co-line.off { border-left-color: #d9a441; }

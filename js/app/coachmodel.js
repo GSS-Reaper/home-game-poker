@@ -64,7 +64,38 @@ export const TOPICS = {
     err: k => k === 'bluff_bad',
     plan: 'If I want to bluff, then I check who I\'m up against: one player, who folds a lot. Never into two or more players.',
     ask: 'Does this player fold often enough for a bluff to work?' },
+  bet_sizing: { level: 2, title: 'Bet sizes that don\'t fit the job', verb: 'chose a bet size that didn\'t fit what the bet was for',
+    good: 'You size your bets well', opp: s => !!s.sizing && !/^All-in/.test(s.sizing.label ?? ''),
+    err: () => false,                     // counted separately: a well-chosen bet can still be the wrong size
+    plan: 'Before I bet, I ask what the bet is for. Value: the biggest size a worse hand will still call. Bluff: the smallest size that tells the story.',
+    ask: 'What is this bet for — getting called by worse, or getting a fold — and what size does that job best?' },
+  missed_pressure: { level: 3, title: 'Not pushing when the pot is there to take', verb: 'checked or folded in a spot where a bet would usually have won the pot',
+    good: 'You take pots when they\'re there for the taking', opp: s => s.push?.call === 'push',
+    err: () => false,
+    plan: 'If one player checks to me, folds a lot, and I have a story or a draw, then I bet to take it.',
+    ask: 'Who here is likely to give up if you bet — and does your bet tell a believable story?' },
+  forcing_it: { level: 3, title: 'Forcing the action when it won\'t work', verb: 'pushed in a spot where folds were unlikely',
+    good: 'You hold back when pressure won\'t work', opp: s => s.push?.call === 'hold' && s.kind !== 'bluff_bad',
+    err: () => false,
+    plan: 'If several players are in, or my opponent calls a lot, then I stop trying to make something happen and play my cards.',
+    ask: 'Is anyone here actually likely to fold?' },
 };
+TOPICS.line_logic = { level: 3, title: 'Lines that don\'t add up', verb: 'followed one action with another that didn\'t fit the story',
+  good: 'Your actions tell a consistent story', opp: s => s.line != null && s.line.fits != null, err: () => false,
+  plan: 'Before each action after the first, I ask: what have I been representing, and does this action continue that story for the hand I actually have?',
+  ask: 'What did your earlier actions say about your hand, and does this one fit?' };
+// "where you've been" phrases for each topic, used when a review connects a decision to your overall pattern
+const SPOT_WORDS = {
+  strong_pre: ['premium starting hands', 'played it too softly'], loose_vs_raise: ['times you faced a raise before the flop', 'called with a hand that usually loses'],
+  loose_open: ['hands nobody had raised yet', 'limped or raised a hand that should have been folded'], price_calls: ['bets you faced before the river', 'called without the price'],
+  river_payoffs: ['river bets you faced', 'paid off with a hand that was usually beaten'], overfolding: ['bets you faced', 'folded when the price was good enough to call'],
+  missed_value: ['strong hands after the flop', 'checked or just called instead of betting'], bad_bluffs: ['bets without a real hand', 'bluffed someone who wasn\'t going to fold'],
+  bet_sizing: ['bets and raises', 'picked a size that didn\'t fit the job'], missed_pressure: ['spots where a bet would likely have taken the pot', 'checked or folded instead of betting'],
+  forcing_it: ['spots where pushing was unlikely to work', 'pushed anyway'], line_logic: ['follow-up actions', 'chose a follow-up that didn\'t fit your earlier actions'] };
+// does this decision count as a miss for a topic? (sizing and pressure are judged alongside the main verdict)
+const sideErr = (t, st) => t === 'bet_sizing' ? (st.sizing?.off ? .5 : 0) : t === 'missed_pressure' ? (st.push?.call === 'push' && st.push.youDid === 'passive' ? .5 : 0)
+  : t === 'forcing_it' ? (st.push?.call === 'hold' && st.push.youDid === 'aggressive' ? .5 : 0) : t === 'line_logic' ? (st.line?.fits === false ? .5 : 0) : null;
+const sideCost = (t, st) => t === 'bet_sizing' ? (st.sizing?.cost ?? 0) : (t === 'missed_pressure' || t === 'forcing_it') ? Math.max(0, Math.abs(st.push?.diffBB ?? 0) * .5) : t === 'line_logic' ? (st.line?.fits === false ? .4 * (st.weight ?? 1) : 0) : null;
 export const topicsOf = st => st.ctx ? Object.keys(TOPICS).filter(t => TOPICS[t].opp(st)) : [];
 /** the one topic a mistake belongs to (a river call without odds is "river_payoffs", not "price_calls") */
 const SOFT_ERR = new Set(['limp_ok']);           // "good, could be sharper" plays that still count half against a topic
@@ -104,7 +135,9 @@ function fresh() {
 }
 // round 6 additions (kept outside fresh() so older saved models pick them up too)
 function upgrade(d) {
-  d.prefs ??= { detail: 'auto', ask: true, skips: 0 };                       // rules 206, 211
+  d.prefs ??= { detail: 'full', ask: false, skips: 0 };
+  if (!d.prefs.v4) { d.prefs.detail = 'full'; d.prefs.ask = false; d.prefs.v4 = 1; }   // player feedback: no ask-first, explain fully
+  d.sizes ??= {};                                                                  // your bet sizes by purpose (value, thin, semi, bluff, preflop)
   d.calib ??= { self: { n: 0, match: 0, over: 0, under: 0 }, sure: { n: 0, right: 0 }, unsure: { n: 0, right: 0 } };   // rule 209
   d.prac ??= [];                                                                  // last 20 practice answers (1 right / 0 wrong), rule 215
   d.disputes ??= 0; d.tiltPlan ??= null; d.relapse ??= {};
@@ -177,9 +210,11 @@ export class YouModel {
       if (st.ctx.pre && !st.ctx.bbCheck) st.unusual = this.habitNote(st);
       // topics this decision was a chance at
       for (const t of topicsOf(st)) {
-        const r = d.topics[t], e = errT === t ? w : 0;
+        const r = d.topics[t], se = sideErr(t, st), e = se ?? (errT === t ? w : 0);
+        const c = sideCost(t, st) ?? st.cost;
+        (st.missed ??= {})[t] = !!e;
         r.opp = r.opp * lam(TOPIC_HALF) + 1; r.err = r.err * lam(TOPIC_HALF) + e; r.n++;
-        if (e) { r.nErr++; r.cost += st.cost; r.costD += st.cost; r.lastErrAt = Date.now(); }
+        if (e) { r.nErr++; r.cost += c; r.costD += c; r.lastErrAt = Date.now(); }
         r.recent.push(e ? 0 : 1); if (r.recent.length > 20) r.recent.shift();
         if (d.focus?.topic === t) { d.focus.hist.push(e ? 0 : 1); if (d.focus.hist.length > 30) d.focus.hist.shift(); if (s) { s.focusN++; if (!e) s.focusRight++; } }
       }
@@ -199,6 +234,17 @@ export class YouModel {
       if (d.decisions.length > MAX_DECISIONS) d.decisions.shift();
       const goodContrast = (st.verdict === 'good' || st.verdict === 'tune') && topicsOf(st).length && st.weight > .9 && !['fold_pre', 'check_bb'].includes(st.kind) && Math.random() < .35;
       if (st.spot && ((w && st.better && (st.cost >= .3 || st.verdict === 'leak')) || goodContrast)) this.addSpot(st, hand, net, id);
+      if (st.push && st.push.call !== 'close') {
+        const z = (d.pushes ??= { push: 0, pushTaken: 0, hold: 0, holdForced: 0 });
+        if (st.push.call === 'push') { z.push++; if (st.push.youDid === 'aggressive') z.pushTaken++; } else { z.hold++; if (st.push.youDid === 'aggressive') z.holdForced++; }
+      }
+      if (st.sizing) {
+        const z = (d.sizes[st.sizing.intent + (st.sizing.unit === 'x' ? '_raise' : '')] ??= { n: 0, avg: 0, small: 0, big: 0, lo: 0, hi: 0, unit: st.sizing.unit });
+        const k = Math.min(.15, 1 / (z.n + 1));                       // running average that leans to recent hands once there are enough
+        z.n++; z.avg += k * (st.sizing.frac - z.avg); z.lo += k * (st.sizing.lo - z.lo); z.hi += k * (st.sizing.hi - z.hi);
+        if (st.sizing.off === 'small') z.small++; if (st.sizing.off === 'big') z.big++;
+        if (st.sizing.off && st.spot) this.addSizingSpot(st, hand, net, id);
+      }
     });
     // ---- personal lines (only now that this hand is counted)
     this.personalize(review, hand, { net, since, inWindow, handErr, handCostly });
@@ -329,8 +375,60 @@ export class YouModel {
     // resulting: when the result and the decisions disagree
     if (net <= -10 && handErr === 0 && review.steps.some(st => st.ctx && !st.ctx.bbCheck && st.kind !== 'fold_pre')) lines.push(`You lost ${Math.round(-net)} big blinds, but your decisions were sound. That's the cards, not you — judge the decision, not the result.`);
     else if (net >= 10 && handCostly && handCostly.cost >= 1 && handCostly.verdict === 'leak') lines.push(`You won this pot, but “${handCostly.title.toLowerCase()}” loses over time. It worked this time; don't let the win teach you the wrong lesson.`);
+    // every decision worth talking about gets connected to your overall play
+    for (const st of review.steps) if (st.ctx && !((st.kind === 'fold_pre' || st.kind === 'check_bb') && st.verdict === 'good')) st.pattern = this.patternFor(st);
+    const fit = this.handPatterns(review);
+    if (fit) lines.unshift(fit);
     review.personal = lines;
     review.phase = this.phase;
+  }
+
+  /** how this decision fits the way you've been playing: the topic where your record says the most, in plain words */
+  patternFor(st) {
+    const d = this.d, ts = topicsOf(st).filter(t => d.topics[t].recent.length >= 6);
+    if (!ts.length) return this.statNote(st);
+    const missedHere = t => !!st.missed?.[t];
+    // the topic this decision missed on first; otherwise the one with the worst recent record
+    const rate = t => { const r = d.topics[t].recent; return r.filter(x => !x).length / r.length; };
+    const t = ts.find(missedHere) ?? ts.sort((a, b) => rate(b) - rate(a))[0];
+    const r = d.topics[t], rec = r.recent, miss = rec.filter(x => !x).length, n = rec.length;
+    const half = Math.floor(n / 2), early = rec.slice(0, half).filter(x => !x).length / Math.max(1, half), late = rec.slice(half).filter(x => !x).length / Math.max(1, n - half);
+    const trend = n >= 10 ? (late > early + .15 ? ' — and more often lately' : late < early - .15 ? ', though less often than before — you\'re improving' : '') : '';
+    const lk = this.leaks(), rank = lk.findIndex(l => l.topic === t);
+    const costTxt = rank >= 0 && rank < 3 ? ` It's ${['your costliest', 'your second-costliest', 'your third-costliest'][rank]} leak right now (about ${Math.round(lk[rank].per100)} BB per 100 hands, rough).` : '';
+    const [noun, missV] = SPOT_WORDS[t] ?? ['spots like this', 'got it wrong'];
+    let out;
+    if (missedHere(t)) {
+      out = miss >= 3 && miss / n >= .2
+        ? `This fits a pattern: of your last ${n} ${noun}, you ${missV} in ${miss}${trend}.${costTxt}`
+        : `This isn't typical for you: you got it right in ${n - miss} of your last ${n} ${noun}.`;
+    } else if (miss / n >= .25) out = `Good — this is a spot that often goes wrong for you: of your last ${n} ${noun}, you ${missV} in ${miss}${trend}. Getting it right here is exactly the change that matters.`;
+    else out = `Consistent with your game: you got it right in ${n - miss} of your last ${n} ${noun}.`;
+    const extra = this.statNote(st);
+    return extra ? `${out} ${extra}` : out;
+  }
+  /** a sentence from your long-run numbers that bears on this kind of decision, when they're off the solid range */
+  statNote(st) {
+    const N = Object.fromEntries(this.numbers().map(x => [x.key, x])), c = st.ctx;
+    const pick = c.pre ? (c.facingRaise ? ['threebet'] : ['vpip', 'limp']) : c.facing ? ['foldToBet', 'wtsd'] : ['af', 'cbet'];
+    for (const k of pick) {
+      const x = N[k]; if (!x || x.judge === 'early' || x.judge === 'ok') continue;
+      const v = x.ratio ? x.value.toFixed(1) : pct(x.value), band = x.ratio ? `${x.lo}–${x.hi}` : `${pct(x.lo)}–${pct(x.hi)}`;
+      return `Overall: ${x.label.toLowerCase()} — yours is ${v}, ${x.judge === 'high' ? 'above' : 'below'} the ${band} that solid players run at (${x.n} ${x.ratio ? 'actions' : 'chances'}).`;
+    }
+    if (st.sizing) {
+      const z = this.d.sizes?.[st.sizing.intent + (st.sizing.unit === 'x' ? '_raise' : '')];
+      if (z && z.n >= 6 && (z.avg < z.lo * .85 || z.avg > z.hi * 1.25)) return `Your ${{ value: 'value bets', thin: 'bets with medium hands', semi: 'semi-bluffs', bluff: 'bluffs', preflop: 'raises' }[st.sizing.intent] ?? 'bets'} have been running ${z.avg < z.lo ? 'small' : 'big'} in general (${z.unit === 'pot' ? pct(z.avg) + ' of the pot' : z.unit === 'x' ? z.avg.toFixed(1) + '×' : z.avg.toFixed(1) + ' BB'} on average over ${z.n}).`;
+    }
+    return null;
+  }
+  /** one line at the top of a review: the habits this hand touched that are showing up in your play */
+  handPatterns(review) {
+    const hits = new Map();
+    for (const st of review.steps) for (const [t, m] of Object.entries(st.missed ?? {})) if (m) hits.set(t, (hits.get(t) ?? 0) + 1);
+    const lk = this.leaks().slice(0, 4).filter(l => hits.has(l.topic));
+    if (!lk.length) return null;
+    return `This hand shows ${lk.length === 1 ? 'one of the habits' : 'habits'} that keep${lk.length === 1 ? 's' : ''} coming up in your game: ${lk.map(l => `“${l.title.toLowerCase()}”`).join(' and ')}.`;
   }
 
   // ================================================================ practice spots (your own decisions, spaced repetition)
@@ -345,6 +443,23 @@ export class YouModel {
     while (this.d.spots.length > MAX_SPOTS) {
       const i = this.d.spots.findIndex(x => x.stab >= 16); this.d.spots.splice(i >= 0 ? i : 0, 1);
     }
+  }
+  /** a practice spot that asks "how much?" (three concrete sizes, one of them right) */
+  addSizingSpot(st, hand, net, id) {
+    const z = st.sizing, m = (z.lo + z.hi) / 2, sp = st.spot, bb = sp.bb;
+    const minV = z.unit === 'pot' ? .2 : 2;
+    const variants = [[z.lo * .4, z.lo * .7, m], [z.lo * .6, m, z.hi * 1.5], [m, z.hi * 1.45, z.hi * 2]];
+    let vals = variants[Math.floor(Math.random() * 3)];
+    if (vals[0] < minV || vals[1] - vals[0] < minV * .3) vals = variants[2];
+    const lab = v => z.unit === 'pot' ? `${Math.round(v * 100)}% of the pot (${+(v * sp.pot / bb).toFixed(1)} BB)` : z.unit === 'x' ? `${v.toFixed(1)}× their bet` : `${v.toFixed(1)} BB`;
+    const ids = ['size_a', 'size_b', 'size_c'];
+    const sizeOpts = Object.fromEntries(ids.map((k, i) => [k, lab(vals[i])]));
+    const answer = ids[vals.indexOf(m)];
+    const shown = Object.entries(hand.shown || {}).filter(([s, x]) => +s !== 0 && x.cards).map(([s, x]) => ({ name: hand.names?.[s], cards: x.cards }));
+    const intentQ = { value: 'You\'re betting for value.', thin: 'You\'re betting a decent hand.', semi: 'You\'re semi-bluffing with a draw.', bluff: 'You\'re bluffing.', preflop: 'You\'re raising.' }[z.intent] ?? '';
+    this.d.spots.push({ id: id + 's', at: Date.now(), topic: 'bet_sizing', kind: 'sizing', verdict: 'ok', title: `you ${st.did === 'raise' && z.unit !== 'pot' ? 'raised to' : 'bet'} ${lab(z.frac)} — ${z.label.toLowerCase()}`,
+      why: z.text.split('\n\n').slice(1).join(' '), tip: null, did: st.did, answer, spot: { ...sp, opts: ids, sizeOpts, sizeQ: intentQ }, netBB: Math.round(net), shown,
+      box: 0, stab: 0, due: Date.now() + 3600e3, seen: 0, right: 0 });
   }
   dueSpots(now = Date.now()) { return this.d.spots.filter(x => x.due <= now); }
   /** spots you could practise right now: due ones, plus new mistakes you haven't seen yet */
@@ -385,7 +500,8 @@ export class YouModel {
   /** a spot like this one (same topic and street, both facing a bet or both not) where the right answer was different */
   twinFor(x, not = []) {
     const facing = s => (s.spot.toCall ?? 0) > 0;
-    const C = this.d.spots.filter(y => y.id !== x.id && !not.some(z => z.id === y.id) && y.topic === x.topic && y.answer !== x.answer
+    if (x.topic === 'bet_sizing') return null;
+    const C = this.d.spots.filter(y => y.id !== x.id && y.topic !== 'bet_sizing' && !not.some(z => z.id === y.id) && y.topic === x.topic && y.answer !== x.answer
       && y.spot.street === x.spot.street && facing(y) === facing(x));
     return C.sort((a, b) => b.at - a.at)[0] ?? null;
   }
@@ -437,7 +553,7 @@ export class YouModel {
       r.err = Math.max(0, r.err - w); r.nErr = Math.max(0, r.nErr - 1); r.cost = Math.max(0, r.cost - (rec.cost || 0)); r.costD = Math.max(0, r.costD - (rec.cost || 0));
       const k = r.recent.lastIndexOf(0); if (k >= 0) r.recent[k] = 1;
     }
-    this.d.spots = this.d.spots.filter(x => x.id !== decId);
+    this.d.spots = this.d.spots.filter(x => x.id !== decId && x.id !== decId + 's');
     return true;
   }
   /** how well your own sense of your play matches the coach, and how often "sure" means right */
@@ -450,7 +566,7 @@ export class YouModel {
   }
   /** bandwidth feedback (rule 210): should this step be tucked into "smaller notes"? */
   isSmall(st) {
-    const mode = this.d.prefs.detail === 'auto' ? (this.phase === 'new' ? 'full' : 'short') : this.d.prefs.detail;
+    const mode = this.d.prefs.detail === 'short' ? 'short' : 'full';
     if (mode === 'full' || !st.ctx) return false;
     if (topicsOf(st).includes(this.d.focus?.topic)) return false;
     if (st.verdict === 'tune') return true;
@@ -639,3 +755,4 @@ const avg = a => a.reduce((x, y) => x + y, 0) / Math.max(1, a.length);
 const pct = x => Math.round(100 * x) + '%';
 const ordinal = n => n + (['th', 'st', 'nd', 'rd'][(n % 100 - 20) % 10] || ['th', 'st', 'nd', 'rd'][n % 100] || 'th');
 export { norm as normAction };
+const cap = s => s ? s[0].toUpperCase() + s.slice(1) : s;
