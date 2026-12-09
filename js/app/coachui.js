@@ -89,7 +89,7 @@ export function makeCoachUI({ $, esc, modal, toast, cardHTML, game, model, getAP
       ${st ? `<h3 class="cz-h">${esc(st.name)}</h3><p class="cz-p">${esc(st.gloss)}</p>` : ''}
       <div class="cz-nums">${N.map(x => `<div class="cz-num"><div class="cz-nl">${esc(x.label)}</div>
         <div class="cz-nv"><b>${x.ratio ? x.value.toFixed(1) : pct(x.value)}</b> <span class="cz-tag ${x.judge}">${word[x.judge]}</span></div>
-        <div class="cz-ns">solid players: ${x.ratio ? `${x.lo}–${x.hi}` : `${pct(x.lo)}–${pct(x.hi)}`} · ${x.n} ${x.ratio ? 'actions' : 'chances'}</div></div>`).join('')}</div>${pushHTML()}${sizesHTML()}</div>`;
+        <div class="cz-ns">solid players: ${x.ratio ? `${x.lo}–${x.hi}` : `${pct(x.lo)}–${pct(x.hi)}`} · ${x.n} ${x.ratio ? 'actions' : 'chances'}</div></div>`).join('')}</div>${pushHTML()}${vsOppHTML()}${sizesHTML()}</div>`;
   }
   // ============================================================ on-device AI coach
   const aiPrefs = () => (model.d.prefs.ai ??= { on: false, model: AI.AI_MODELS[0].id });
@@ -128,7 +128,7 @@ export function makeCoachUI({ $, esc, modal, toast, cardHTML, game, model, getAP
   }
   const aiOn = () => !!aiPrefs().on && AI.aiSupported();
   // the AI writes up decisions worth talking about; plain correct checks and folds keep their one-line note
-  const aiWorthy = st => st.verdict !== 'good' || !!st.sizing || (st.push && st.push.call !== 'close' && !(st.push.call === 'hold' && st.push.youDid === 'passive')) || st.line?.fits === false || st.kind === 'call_post' || st.kind === 'value_bet';
+  const aiWorthy = st => st.verdict !== 'good' || !!st.sizing || (st.push && st.push.call !== 'close' && !(st.push.call === 'hold' && st.push.youDid === 'passive')) || st.line?.fits === false || !!st.opp || st.kind === 'call_post' || st.kind === 'value_bet';
   // the slot in a hand review where the AI note goes
   function aiSlot(hand, i) {
     const t = hand.ai?.[i];
@@ -171,6 +171,14 @@ export function makeCoachUI({ $, esc, modal, toast, cardHTML, game, model, getAP
     const a = took == null ? '' : `<p class="cz-p">When a bet would likely have taken the pot, you bet <b>${pct(took)}</b> of the time (${z.pushTaken} of ${z.push}).${took < .5 ? ' You\'re leaving pots on the table that nobody else wanted.' : ''}</p>`;
     const b = forced == null ? '' : `<p class="cz-p">When pushing was unlikely to work, you pushed anyway <b>${pct(forced)}</b> of the time (${z.holdForced} of ${z.hold}).${forced > .3 ? ' That\'s trying to make something happen when the table won\'t let you.' : ''}</p>`;
     return `<div class="eyebrow" style="margin-top:12px">Pushing your luck</div>${a}${b}`;
+  }
+  // how you handle other players' habits (blind stealers, wild raisers, tight raisers, limpers, constant flop-bettors)
+  function vsOppHTML() {
+    const V = model.d.vsOpp; if (!V) return '';
+    const NAMES = { steal: 'Players stealing your blinds', maniac: 'Wild raisers', nit_raise: 'Tight players raising', threebettor: 'Frequent re-raisers', limpers: 'Frequent limpers', cbettor: 'Players who bet every flop' };
+    const rows = Object.entries(V).filter(([k, z]) => z.n >= 4 && NAMES[k]);
+    if (!rows.length) return '';
+    return `<div class="eyebrow" style="margin-top:12px">Adjusting to other players</div>${rows.map(([k, z]) => `<p class="cz-p">${NAMES[k]}: you made the adjusted play <b>${pct(z.fit / z.n)}</b> of the time (${z.fit} of ${z.n})${k === 'steal' ? `; you folded ${z.fold} of ${z.n} times` : ''}.${z.fit / z.n < .6 ? ' This is a gap.' : ''}</p>`).join('')}`;
   }
   // how big you bet, by what the bet was for, against the range that fits those spots
   function sizesHTML() {

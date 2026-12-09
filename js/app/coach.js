@@ -6,6 +6,7 @@ import { preflopPct, drawInfo, handClass, boardTexture } from '../ap/perception.
 import { postflopSizing, preflopSizing } from './sizing.js';
 import { pressureLens } from './aggression.js';
 import { lineLens, scareCard } from './story.js';
+import { opponentLens } from './opponents.js';
 
 const RANK_WORD = ['two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'jack', 'queen', 'king', 'ace'];
 const PLURAL = r => r === 4 ? 'sixes' : RANK_WORD[r] + 's';
@@ -24,13 +25,41 @@ function oneIn(p) {
 // ------------------------------------------------------------------ what everyone has done tonight
 export class CoachTracker {
   constructor() { this.p = {}; this.you = { dealt: 0, vpip: 0, pfr: 0, verdicts: {}, reviewed: 0 }; this.reviews = {}; }
-  stat(name) { return (this.p[name] ??= { dealt: 0, vpip: 0, pfr: 0, bets: 0, bigBets: 0, faced: 0, foldedToBet: 0, sdAfterBig: [], shown: [] }); }
+  stat(name) { const s = (this.p[name] ??= { dealt: 0, vpip: 0, pfr: 0, bets: 0, bigBets: 0, faced: 0, foldedToBet: 0, sdAfterBig: [], shown: [] }); for (const k of ['stealOpp', 'steal', 'stealVsYou', 'limpOpp', 'limp', 'tbOpp', 'tb', 'f3bOpp', 'f3b', 'cbOpp', 'cb', 'callsPost']) s[k] ??= 0; return s; }
   add(hand) {
     const names = hand.names || {}, ev = hand.events || [];
     const start = ev.find(e => e.type === 'hand_start') ?? hand.events?.[0];
     const dealt = Object.keys(names).map(Number).filter(s => (hand.start?.[s] ?? start?.stacks?.[s] ?? 0) > 0);
     const vp = new Set(), pr = new Set(); const big = new Set();
     let facing = {};
+    // ---- preflop patterns: steals from late seats, limps, re-raises, folds to re-raises; flop continuation bets
+    {
+      const N = Object.keys(names).length, btn = start?.button ?? 0;
+      const order = []; for (let k = 1; k <= N; k++) order.push((btn + k) % N);
+      const preOrder = order.slice(2).concat(order.slice(0, 2)).filter(s => dealt.includes(s));
+      const L = preOrder.length, pi = s => preOrder.indexOf(s);
+      const isLate = s => pi(s) >= L - 4 && pi(s) <= L - 2 && L >= 4;
+      const youBlind = start?.sbSeat === 0 || start?.bbSeat === 0;
+      let raises = 0, limps = 0, opener = null, lastRaiser = null, flopBet = false, seenFlop = false; const acted = new Set();
+      for (const e of ev) {
+        if (e.type === 'board') { if (e.street === 'flop') seenFlop = true; continue; }
+        if (e.type !== 'action' || !e.seat && e.seat !== 0) continue;
+        const nm = names[e.seat], me = e.seat === 0, st = me ? null : this.stat(nm);
+        if (e.street === 'preflop') {
+          const vol = !(e.seat === start?.bbSeat && e.action === 'check');
+          if (raises === 0 && limps === 0 && isLate(e.seat) && st) { st.stealOpp++; if (e.action === 'raise' || e.action === 'bet') { st.steal++; if (youBlind) st.stealVsYou++; } }
+          if (raises === 0 && vol && st && e.seat !== start?.bbSeat) { st.limpOpp++; if (e.action === 'call') st.limp++; }
+          if (raises === 1 && e.seat !== opener && st && !acted.has(e.seat + ':r1')) { acted.add(e.seat + ':r1'); st.tbOpp++; if (e.action === 'raise') st.tb++; }
+          if (raises === 2 && e.seat === opener && st && !acted.has(e.seat + ':r2')) { acted.add(e.seat + ':r2'); st.f3bOpp++; if (e.action === 'fold') st.f3b++; }
+          if (e.action === 'call' && raises === 0) limps++;
+          if (e.action === 'raise' || e.action === 'bet') { raises++; if (raises === 1) opener = e.seat; lastRaiser = e.seat; }
+        } else if (e.street === 'flop' && seenFlop) {
+          if (e.seat === lastRaiser && !flopBet && st && !acted.has('cb')) { acted.add('cb'); st.cbOpp++; if (e.action === 'bet') st.cb++; }
+          if (e.action === 'bet' || e.action === 'raise') flopBet = true;
+        }
+        if (e.street !== 'preflop' && e.action === 'call' && st) st.callsPost++;
+      }
+    }
     for (const e of ev) {
       if (e.type === 'board') facing = {};
       if (e.type !== 'action') continue;
@@ -61,7 +90,10 @@ export class CoachTracker {
     const bluffs = shownBig.filter(c => c === 'air' || c === 'draw').length;
     const bluffy = shownBig.length >= 2 ? Math.min(.6, (bluffs + .5) / (shownBig.length + 2)) : .25;
     const foldRate = st && st.faced >= 4 ? st.foldedToBet / st.faced : .45;
-    return { n, vpip, pfr, bluffy, foldRate, shownBig, st };
+    const rate = (a, b, min) => st && st[b] >= min ? st[a] / st[b] : null;
+    return { n, vpip, pfr, bluffy, foldRate, shownBig, st,
+      steal: rate('steal', 'stealOpp', 4), limp: rate('limp', 'limpOpp', 6), threeBet: rate('tb', 'tbOpp', 6), foldTo3b: rate('f3b', 'f3bOpp', 3), cbet: rate('cb', 'cbOpp', 4),
+      af: st && st.bets + st.callsPost >= 8 ? st.bets / Math.max(1, st.callsPost) : null };
   }
   describe(name) {
     const r = this.read(name); if (r.n < 6) return null;
@@ -145,13 +177,16 @@ export function reviewHand(hand, tracker) {
   // seats in the order they act after the flop (left of the button first)
   const order = []; for (let k = 1; k <= n; k++) order.push((button + k) % n);
   const ix = s => order.indexOf(s);
+  const preOrderD = order.slice(2).concat(order.slice(0, 2)).filter(s => dealt.includes(s));
+  const lateSeat = s => { const i = preOrderD.indexOf(s), L = preOrderD.length; return L >= 4 && i >= L - 4 && i <= L - 2; };
+  let opener = null, openerFirstIn = false, openerLate = false, preRaiser = null, streetBets = 0;
   for (const e of ev) {
-    if (e.type === 'board') { boardBefore = board.slice(); board = e.board?.slice() ?? board; street = e.street; streetAgg = null; facingTo = 0; checkedSt = new Set(); continue; }
+    if (e.type === 'board') { boardBefore = board.slice(); board = e.board?.slice() ?? board; street = e.street; streetAgg = null; facingTo = 0; checkedSt = new Set(); streetBets = 0; continue; }
     if (e.type !== 'action') continue;
     if (e.seat !== 0) {
       if (e.action === 'fold') folded.add(e.seat);
       if (e.action === 'check') checkedSt.add(e.seat);
-      if (e.action === 'bet' || e.action === 'raise') { aggressors.add(e.seat); streetAgg = e.seat; facingTo = e.to ?? facingTo; if (e.street === 'preflop') { raisedPre++; lastRaiseTo = e.to; } }
+      if (e.action === 'bet' || e.action === 'raise') { aggressors.add(e.seat); streetAgg = e.seat; facingTo = e.to ?? facingTo; streetBets++; if (e.street === 'preflop') { if (raisedPre === 0) { opener = e.seat; openerFirstIn = callersPre.size === 0; openerLate = lateSeat(e.seat); } raisedPre++; lastRaiseTo = e.to; preRaiser = e.seat; } }
       if (e.action === 'call' && e.street === 'preflop') callersPre.add(e.seat);
       continue;
     }
@@ -163,7 +198,8 @@ export function reviewHand(hand, tracker) {
     let against = live;
     if (pre) { const agg = live.filter(s => aggressors.has(s)); const callers = live.filter(s => callersPre.has(s)); against = agg.length ? agg : callers.length ? callers.slice(0, 2) : live.slice(0, 1); }
     const opps = against.map(s => { const r = tracker.read(names[s]);
-      return { seat: s, name: names[s], range: pre ? (aggressors.has(s) ? Math.max(.08, r.pfr * 1.2) : callersPre.has(s) ? Math.max(.2, r.vpip) : 1) : (aggressors.has(s) ? Math.max(.12, r.pfr * 1.4) : Math.max(.2, r.vpip)), bluffy: r.bluffy, aggressive: !pre && streetAgg === s }; });
+      const stealRange = pre && s === opener && raisedPre === 1 && openerFirstIn && openerLate && r.steal != null ? r.steal * .95 : 0;
+      return { seat: s, name: names[s], range: pre ? (aggressors.has(s) ? Math.max(.08, r.pfr * 1.2, stealRange) : callersPre.has(s) ? Math.max(.2, r.vpip) : 1) : (aggressors.has(s) ? Math.max(.12, r.pfr * 1.4) : Math.max(.2, r.vpip)), bluffy: r.bluffy, aggressive: !pre && streetAgg === s }; });
     if (!opps.length) continue;
     const eq = equity(you, board, opps, rng);
     const need = toCall > 0 ? toCall / (pot + toCall) : 0;
@@ -290,6 +326,17 @@ export function reviewHand(hand, tracker) {
         else if (P.call === 'hold' && P.youDid === 'aggressive' && st.kind !== 'bluff_bad') st.title = `${st.title} — but pushing here rarely works`;
         if (st.verdict === 'good') st.verdict = 'tune';
       }
+    }
+    // ---- who you're up against: the other players' patterns tonight
+    {
+      const fair = 1 / (opps.length + 1);
+      st.opp = opponentLens({ pre, street: e.street, action, p: pre ? preflopPct(you) : null, eq, need, toCall, isSB: start?.sbSeat === 0, isBB: start?.bbSeat === 0,
+        late: ix(0) >= n - 3, opener: opener != null ? { seat: opener, name: names[opener] } : null, openerFirstIn, openerLate, raisedPre,
+        limpers: [...callersPre].filter(s => !aggressors.has(s)).length, limperNames: [...callersPre].filter(s => !aggressors.has(s) && !folded.has(s)).map(s => names[s]),
+        villain, villainIsPreRaiser: streetAgg != null && streetAgg === preRaiser, facingFirstBet: toCall > 0 && streetBets === 1, tracker,
+        youVpip: tracker.you.dealt ? tracker.you.vpip / tracker.you.dealt : 0, youDealt: tracker.you.dealt,
+        decent: !pre && eq >= fair + .03, draw: (o ?? 0) >= 8 && e.street !== 'river', headsUp: opps.length === 1 });
+      if (st.opp && !st.opp.fits && st.verdict === 'good') { st.verdict = 'tune'; st.title = `${st.title} — but against ${st.opp.who}, ${st.opp.recTxt}`; }
     }
     // ---- how this action follows from your earlier ones (the story your line tells)
     {

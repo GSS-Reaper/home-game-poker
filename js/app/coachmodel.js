@@ -84,6 +84,10 @@ TOPICS.line_logic = { level: 3, title: 'Lines that don\'t add up', verb: 'follow
   good: 'Your actions tell a consistent story', opp: s => s.line != null && s.line.fits != null, err: () => false,
   plan: 'Before each action after the first, I ask: what have I been representing, and does this action continue that story for the hand I actually have?',
   ask: 'What did your earlier actions say about your hand, and does this one fit?' };
+TOPICS.adjusting = { level: 3, title: 'Not adjusting to how others play', verb: 'played the same way against a player whose habits called for a different play',
+  good: 'You adjust to the players in front of you', opp: s => s.opp != null, err: () => false,
+  plan: 'Before I act, I ask who I\'m up against and what they\'ve been doing tonight: stealing, re-raising, betting every flop, or only playing big hands.',
+  ask: 'What has this player been doing all night, and what does that make their bet mean?' };
 // "where you've been" phrases for each topic, used when a review connects a decision to your overall pattern
 const SPOT_WORDS = {
   strong_pre: ['premium starting hands', 'played it too softly'], loose_vs_raise: ['times you faced a raise before the flop', 'called with a hand that usually loses'],
@@ -91,11 +95,11 @@ const SPOT_WORDS = {
   river_payoffs: ['river bets you faced', 'paid off with a hand that was usually beaten'], overfolding: ['bets you faced', 'folded when the price was good enough to call'],
   missed_value: ['strong hands after the flop', 'checked or just called instead of betting'], bad_bluffs: ['bets without a real hand', 'bluffed someone who wasn\'t going to fold'],
   bet_sizing: ['bets and raises', 'picked a size that didn\'t fit the job'], missed_pressure: ['spots where a bet would likely have taken the pot', 'checked or folded instead of betting'],
-  forcing_it: ['spots where pushing was unlikely to work', 'pushed anyway'], line_logic: ['follow-up actions', 'chose a follow-up that didn\'t fit your earlier actions'] };
+  forcing_it: ['spots where pushing was unlikely to work', 'pushed anyway'], line_logic: ['follow-up actions', 'chose a follow-up that didn\'t fit your earlier actions'], adjusting: ['spots shaped by an opponent\'s habits', 'didn\'t adjust to them'] };
 // does this decision count as a miss for a topic? (sizing and pressure are judged alongside the main verdict)
 const sideErr = (t, st) => t === 'bet_sizing' ? (st.sizing?.off ? .5 : /^Slightly/.test(st.sizing?.label ?? '') ? .25 : 0) : t === 'missed_pressure' ? (st.push?.call === 'push' && st.push.youDid === 'passive' ? .5 : 0)
-  : t === 'forcing_it' ? (st.push?.call === 'hold' && st.push.youDid === 'aggressive' ? .5 : 0) : t === 'line_logic' ? (st.line?.fits === false ? .5 : 0) : null;
-const sideCost = (t, st) => t === 'bet_sizing' ? (st.sizing?.cost ?? 0) : (t === 'missed_pressure' || t === 'forcing_it') ? Math.max(0, Math.abs(st.push?.diffBB ?? 0) * .5) : t === 'line_logic' ? (st.line?.fits === false ? .4 * (st.weight ?? 1) : 0) : null;
+  : t === 'forcing_it' ? (st.push?.call === 'hold' && st.push.youDid === 'aggressive' ? .5 : 0) : t === 'line_logic' ? (st.line?.fits === false ? .5 : 0) : t === 'adjusting' ? (st.opp && !st.opp.fits ? .5 : 0) : null;
+const sideCost = (t, st) => t === 'bet_sizing' ? (st.sizing?.cost ?? 0) : (t === 'missed_pressure' || t === 'forcing_it') ? Math.max(0, Math.abs(st.push?.diffBB ?? 0) * .5) : t === 'line_logic' ? (st.line?.fits === false ? .4 * (st.weight ?? 1) : 0) : t === 'adjusting' ? (st.opp && !st.opp.fits ? .5 * (st.weight ?? 1) : 0) : null;
 export const topicsOf = st => st.ctx ? Object.keys(TOPICS).filter(t => TOPICS[t].opp(st)) : [];
 /** the one topic a mistake belongs to (a river call without odds is "river_payoffs", not "price_calls") */
 const SOFT_ERR = new Set(['limp_ok']);           // "good, could be sharper" plays that still count half against a topic
@@ -234,6 +238,10 @@ export class YouModel {
       if (d.decisions.length > MAX_DECISIONS) d.decisions.shift();
       const goodContrast = (st.verdict === 'good' || st.verdict === 'tune') && topicsOf(st).length && st.weight > .9 && !['fold_pre', 'check_bb'].includes(st.kind) && Math.random() < .35;
       if (st.spot && ((w && st.better && (st.cost >= .3 || st.verdict === 'leak')) || goodContrast)) this.addSpot(st, hand, net, id);
+      if (st.opp) {
+        const z = ((d.vsOpp ??= {})[st.opp.kind] ??= { n: 0, fit: 0, fold: 0 });
+        z.n++; if (st.opp.fits) z.fit++; if (st.did === 'fold') z.fold++;
+      }
       if (st.push && st.push.call !== 'close') {
         const z = (d.pushes ??= { push: 0, pushTaken: 0, hold: 0, holdForced: 0 });
         if (st.push.call === 'push') { z.push++; if (st.push.youDid === 'aggressive') z.pushTaken++; } else { z.hold++; if (st.push.youDid === 'aggressive') z.holdForced++; }
@@ -387,6 +395,7 @@ export class YouModel {
         push: !!st.push && (!st.push.fits || st.push.call === 'push' || fresh('push:' + st.push.label, 2)),
         sizePurpose: !!st.sizing && (st.sizing.off ? fresh('sizep-off:' + st.sizing.intent, 4) : fresh('sizep:' + st.sizing.intent, 2)),
         line: !!st.line && (st.line.fits === false || fresh('line:' + st.line.label, 2)),
+        opp: !!st.opp && (!st.opp.fits || fresh('opp:' + st.opp.kind + ':' + st.opp.who, 3)),
         pattern: !!st.pattern && (!!Object.values(st.missed ?? {}).some(Boolean) || /poor|fits a pattern|isn't typical|Overall:|running/.test(st.pattern) || fresh('pat:' + st.kind, 1)),
       };
     }

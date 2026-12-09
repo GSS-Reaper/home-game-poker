@@ -103,6 +103,7 @@ export function factsFor(st, hand) {
   }
   const P = st.push;
   if (P) L.push(`Push-or-hold check: ${P.label}. ${P.pros?.length ? `For pushing: ${P.pros.join('; ')}. ` : ''}${P.cons?.length ? `Against: ${P.cons.join('; ')}. ` : ''}A bet would win the pot right away about ${pct(P.fe)} of the time. Pushing was worth about ${P.diffBB} BB ${P.diffBB >= 0 ? 'more' : 'less'} than ${P.passDesc} by rough estimate.`);
+  if (st.opp) L.push(`Opponent's habits tonight (${st.opp.label}): ${st.opp.text.replace(/\n+/g, ' ')}`);
   const Li = st.line;
   if (Li) L.push(`How it fits the player's earlier actions this hand: ${Li.label}. Their line: ${Li.lineSoFar}. ${Li.signal}`);
   if (st.pattern) L.push(`Player's long-term record: ${st.pattern}`);

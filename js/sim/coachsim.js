@@ -42,6 +42,7 @@ while (hands < N) {
         if (process.env.SIZES && r) for (const st of r.steps) if (st.sizing && Math.random() < .03) console.log('\n['+st.verb+' | '+st.title+' | '+st.sizing.label+']\n'+st.sizing.text);
         if (process.env.PUSH && r) for (const st of r.steps) if (st.push && Math.random() < .02) console.log('\n['+st.verb+' | '+st.title+' | '+st.push.label+' | diff '+st.push.diffBB+']\n'+st.push.text+'\nPATTERN: '+(st.pattern??''));
         if (process.env.LINE && r) for (const st of r.steps) if (st.line && Math.random() < .04) console.log('\n['+st.verb+' | '+st.title+' | '+st.line.label+' | fits '+st.line.fits+']\n'+st.line.text);
+        if (process.env.OPP && r) for (const st of r.steps) if (st.opp) console.log('\n['+st.verb+' | '+st.title+' | '+st.opp.label+' | fits '+st.opp.fits+']\n'+st.opp.text);
         cur = null;
       }
     }] });

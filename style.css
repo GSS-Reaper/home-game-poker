@@ -538,3 +538,4 @@ html { background: #0d0b0a; }
 .ai-bar > div { height: 100%; background: #c9a45c; transition: width .3s; }
 .ai-err { color: #e6a15c; }
 .cz-seg.on .muted { color: #1b1406b0; }
+.co-opp { border-left-color: #5fb3a8; } .co-opp.off { border-left-color: #d9a441; }
