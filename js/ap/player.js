@@ -144,7 +144,13 @@ export class AP {
       if (show && bluffed) this.pending.push(['show_bluff', { p: 1 }]);
       return show;
     }
-    if (reason === 'lost_showdown') return rng.next() < .08 * t.expressiveness * (1 - this.skill);
+    // beaten at showdown: at a home game plenty of people table their cards anyway ("I had the jack...");
+    // casino regulars mostly muck. After a checked-down river there's nothing to protect, so it's more common.
+    if (reason === 'lost_showdown' || reason === 'lost_checked') {
+      const home = this.director?.cash ? .8 : 1;
+      const p = (reason === 'lost_checked' ? .45 : .25) * (.5 + t.expressiveness) * (1.15 - this.skill) * home;
+      return rng.next() < Math.min(.7, p);
+    }
     return false;
   }
 

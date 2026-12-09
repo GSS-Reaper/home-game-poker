@@ -93,8 +93,9 @@ export class Table {
       }
       if (this.inHand().length > 1 && this.canAct().length >= 1) {
         const first = street === 'preflop' ? this.nextSeat(bbSeat, x => !this.folded.has(x)) : this.nextSeat(this.button, x => !this.folded.has(x));
-        const lr = yield* this.bettingRound(first, street);
-        if (lr !== null) lastRaiser = lr;
+        // showdown order follows the LAST betting round only: whoever bet or raised there shows first;
+        // if that round was checked through, the first player left of the button shows first
+        lastRaiser = yield* this.bettingRound(first, street);
       }
       if (this.inHand().length === 1) break;
       if (this.inHand().length > 1 && this.canAct().length <= 1 && this.revealed.size === 0 && street !== 'river') {
@@ -204,7 +205,7 @@ export class Table {
     for (const s of order) {
       const show = () => this.emit({ type: 'showdown', hand: hid, seat: s, cards: this.hole[s].slice(), category: CATEGORY[category(scores[s])], score: scores[s] });
       if (scores[s] >= best || this.allin.has(s) || this.revealed.has(s)) { best = Math.max(best, scores[s]); show(); }
-      else if (yield* this.askShow(s, this.view(s), 'lost_showdown')) show();
+      else if (yield* this.askShow(s, this.view(s), lastRaiser == null ? 'lost_checked' : 'lost_showdown')) show();
       else this.emit({ type: 'muck', hand: hid, seat: s });
     }
     const levels = [...new Set(this.contrib.filter(x => x > 0))].sort((a, b) => a - b);
