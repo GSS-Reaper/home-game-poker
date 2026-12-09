@@ -68,3 +68,24 @@ const sumPer100 = Object.values(model.d.topics).reduce((a, r) => a + r.cost, 0) 
 console.log(`\nActual result: ${(100 * model.d.stats.netBB / hands).toFixed(1)} BB/100; coach's summed mistake cost: ${sumPer100.toFixed(1)} BB/100`);
 if (process.env.LINES) { const seen = new Set(); for (const l of lines) { const k = l.slice(0, 40); if (!seen.has(k)) { seen.add(k); console.log('  » ' + l); } } }
 if (process.env.DUMP) { const fs = await import('node:fs'); fs.writeFileSync(process.env.DUMP, JSON.stringify(state.coach)); console.log('dumped to', process.env.DUMP); }
+
+// ---- round 6 features: self-ratings, practice with confidence, twins, disputes, bandwidth
+{
+  const set = model.practiceSet(6);
+  console.log(`\nPractice set: ${set.length} spots, ${set.filter(x => x.twinOf).length} twin(s): ${set.map(x => (x.twinOf ? '↔' : '') + x.topic + ':' + x.answer).join(', ')}`);
+  let now = Date.now();
+  for (let day = 0; day < 30; day++) {
+    now += 864e5;
+    for (const x of model.practiceSet(6, null, now)) {
+      const p = .55 + .1 * Math.min(4, x.seen);                       // a learner who gets better with reviews
+      const right = Math.random() < p, choice = right ? x.answer : x.spot.opts.find(a => a !== x.answer && !(a === 'bet' && x.answer === 'raise'));
+      model.grade(x.id, choice, Math.random() < (right ? .7 : .4), now);
+    }
+  }
+  const S = model.d.spots;
+  console.log(`After 30 simulated days of practice: ${S.length} spots, mean strength ${(S.reduce((a, x) => a + x.stab, 0) / S.length).toFixed(1)} days, mastered (≥16d) ${S.filter(x => x.stab >= 16).length}, recent accuracy ${(100 * model.d.prac.reduce((a, b) => a + b, 0) / model.d.prac.length).toFixed(0)}%`);
+  console.log('Calibration:', JSON.stringify(model.calibration()));
+  const dec = model.d.decisions.filter(x => x.topic && !x.disputed).at(-1);
+  if (dec) { const before = model.d.topics[dec.topic].nErr; model.dispute(dec.id); console.log(`Dispute ${dec.topic}: nErr ${before} → ${model.d.topics[dec.topic].nErr}; spot left: ${model.d.spots.some(x => x.id === dec.id)}`); }
+  console.log('Phase:', model.phase, 'detail:', model.d.prefs.detail, 'tilt plan:', JSON.stringify(model.d.tiltPlan));
+}

@@ -15,6 +15,7 @@ const TOPIC_HALF = 60;                         // a topic's error rate weights i
 const HAND_HALF = 600;                          // cost per 100 hands weights the last ~600 hands most
 const lam = h => Math.pow(2, -1 / h);
 const PRIOR_E = .2, PRIOR_W = 6;                // shrink error rates toward "decent" (1 in 5) with 6 chances' weight
+export const TILT_PLAN = 'If I lose a big pot, then for the next 3 hands I only play strong hands.';
 const BIG_LOSS_BB = 20, TILT_WINDOW = 12, LATE_HAND = 80;
 const NEW_PHASE = 300;                          // first 300 reviewed decisions: more encouragement, more direct fixes
 const BOXES = [1, 3, 7, 16, 35];                // days between practice reviews (Leitner boxes)
@@ -101,6 +102,14 @@ function fresh() {
     topics: {}, kinds: {}, habit: {}, decisions: [], spots: [], sessionsLog: [], focus: null, retired: [],
     tilt: { windows: 0, after: blankBucket(), base: blankBucket() }, late: { early: { n: 0, w: 0 }, late: { n: 0, w: 0 } } };
 }
+// round 6 additions (kept outside fresh() so older saved models pick them up too)
+function upgrade(d) {
+  d.prefs ??= { detail: 'auto', ask: true, skips: 0 };                       // rules 206, 211
+  d.calib ??= { self: { n: 0, match: 0, over: 0, under: 0 }, sure: { n: 0, right: 0 }, unsure: { n: 0, right: 0 } };   // rule 209
+  d.prac ??= [];                                                                  // last 20 practice answers (1 right / 0 wrong), rule 215
+  d.disputes ??= 0; d.tiltPlan ??= null; d.relapse ??= {};
+  for (const x of d.spots) x.stab ??= x.box ? BOXES[x.box] : 0;                // Leitner box → memory strength in days
+}
 function blankBucket() { return { dealt: 0, vpip: 0, acts: 0, aggr: 0, ms: 0, msN: 0, dec: 0, errW: 0 }; }
 function topicRec() { return { opp: 0, err: 0, n: 0, nErr: 0, cost: 0, costD: 0, recent: [] }; }
 
@@ -109,6 +118,7 @@ export class YouModel {
     if (!state.coach || state.coach.v !== V) state.coach = fresh();
     this.d = state.coach;
     for (const t of Object.keys(TOPICS)) this.d.topics[t] ??= topicRec();
+    upgrade(this.d);
     this.sess = null;
   }
   get phase() { return this.d.reviewed < NEW_PHASE ? 'new' : 'experienced'; }
@@ -128,7 +138,10 @@ export class YouModel {
       focus: this.d.focus ? { topic: this.d.focus.topic, right: s.focusRight, n: s.focusN } : null };
     this.d.sessionsLog.push(rec); if (this.d.sessionsLog.length > MAX_SESSIONS) this.d.sessionsLog.shift();
     this.sess = null;
-    return { ...rec, lesson, best: s.best };
+    const t = this.tilt();
+    const tiltOffer = !this.d.tiltPlan && !!t && (t.looser || t.sloppier);
+    const plan = this.d.tiltPlan && (s.planK || s.planB) ? { kept: s.planK ?? 0, broke: s.planB ?? 0 } : null;
+    return { ...rec, lesson, best: s.best, tiltOffer, plan, focusOffer: lesson && this.d.focus?.topic !== lesson.topic ? lesson.topic : null };
   }
 
   // ================================================================ every hand
@@ -181,7 +194,8 @@ export class YouModel {
       if (w && (!handCostly || st.cost > handCostly.cost)) handCostly = st;
       // remember the decision (light record) and, for mistakes and some good plays, a practice spot
       const id = `${hand.id}.${i}.${(Date.now() % 1e7).toString(36)}`;
-      d.decisions.push({ id, at: Date.now(), hand: hand.id, street: st.street, kind: st.kind, topic: errT, verdict: st.verdict, cost: st.cost, did: st.did, better: st.better, after: inWindow, late: handNo >= LATE_HAND });
+      st.decId = id;
+      d.decisions.push({ id, w, at: Date.now(), hand: hand.id, street: st.street, kind: st.kind, topic: errT, verdict: st.verdict, cost: st.cost, did: st.did, better: st.better, after: inWindow, late: handNo >= LATE_HAND });
       if (d.decisions.length > MAX_DECISIONS) d.decisions.shift();
       const goodContrast = (st.verdict === 'good' || st.verdict === 'tune') && topicsOf(st).length && st.weight > .9 && !['fold_pre', 'check_bb'].includes(st.kind) && Math.random() < .35;
       if (st.spot && ((w && st.better && (st.cost >= .3 || st.verdict === 'leak')) || goodContrast)) this.addSpot(st, hand, net, id);
@@ -190,8 +204,14 @@ export class YouModel {
     this.personalize(review, hand, { net, since, inWindow, handErr, handCostly });
     // ---- session bookkeeping
     if (s) {
+      // the if-then plan: in the 3 hands after a big loss, did you stick to strong hands? (rule 219)
+      if (d.tiltPlan && since >= 1 && since <= 3) {
+        const loose = steps.some(st => st.ctx?.pre && !st.ctx.bbCheck && (st.did === 'call' || st.did === 'raise' || st.did === 'bet') && (st.ctx.p ?? 1) < .7);
+        if (loose) s.planBroke = true;
+        if (since === 3 || loose) { if (!s.planScored) { s.planScored = true; if (s.planBroke) { d.tiltPlan.broke++; s.planB = (s.planB ?? 0) + 1; } else { d.tiltPlan.kept++; s.planK = (s.planK ?? 0) + 1; } } }
+      }
       s.hands++; s.netBB += net;
-      if (net <= -BIG_LOSS_BB) { s.since = 0; s.lastLoss = -net; d.tilt.windows++; } else s.since++;
+      if (net <= -BIG_LOSS_BB) { s.since = 0; s.lastLoss = -net; d.tilt.windows++; s.planBroke = false; s.planScored = false; } else s.since++;
     }
     if (d.focus) this.checkFocus();
   }
@@ -283,7 +303,10 @@ export class YouModel {
       if (errT) {
         const r = d.topics[errT], rec = r.recent.slice(-10), miss = rec.filter(x => !x).length;
         const milestone = r.nErr === 3 || r.nErr === 5 || r.nErr % 10 === 0;
-        if (d.focus?.topic === errT) line = `This is your focus: “${TOPICS[errT].plan}”${rec.length >= 4 ? ` (${rec.length - miss} of your last ${rec.length} right)` : ''}`;
+        const retired = d.retired.find(x => x.topic === errT);
+        const relapsing = retired && !d.relapse[errT] && rec.length >= 6 && miss >= 3 && r.lastErrAt > retired.at;
+        if (relapsing) { d.relapse[errT] = Date.now(); line = `You fixed this one before (“${TOPICS[errT].title.toLowerCase()}”), and it's creeping back: ${miss} of your last ${rec.length} chances went wrong. Worth making it your focus again.`; }
+        else if (d.focus?.topic === errT) line = `This is your focus: “${TOPICS[errT].plan}”${rec.length >= 4 ? ` (${rec.length - miss} of your last ${rec.length} right)` : ''}`;
         else if (errT === 'river_payoffs' && d.stats.riverBigCall >= 4 && milestone) line = `Your calls of big river bets so far: you won ${d.stats.riverBigCallWon} of ${d.stats.riverBigCall}. A pot-sized bet needs you to win about 1 in 3.`;
         else if (milestone) {
           const top = !d.focus && this.topLeaks(3).some(l => l.topic === errT);
@@ -317,40 +340,128 @@ export class YouModel {
     const shown = Object.entries(hand.shown || {}).filter(([s, x]) => +s !== 0 && x.cards).map(([s, x]) => ({ name: hand.names?.[s], cards: x.cards }));
     this.d.spots.push({ id, at: Date.now(), topic: errTopicOf(st) ?? topicsOf(st)[0] ?? null, kind: st.kind, verdict: st.verdict, title: st.title,
       why: st.why, tip: st.tune?.[0] ?? null, did: st.did, answer, spot: st.spot, netBB: Math.round(net), shown,
-      box: 0, due: Date.now() + (st.verdict === 'leak' || st.verdict === 'ok' ? 3600e3 : DAY), seen: 0, right: 0 });
+      box: 0, stab: 0, due: Date.now() + (st.verdict === 'leak' || st.verdict === 'ok' ? 3600e3 : DAY), seen: 0, right: 0 });
     // over the cap: drop the oldest spots you've already mastered, then the oldest of all
     while (this.d.spots.length > MAX_SPOTS) {
-      const i = this.d.spots.findIndex(x => x.box >= 3); this.d.spots.splice(i >= 0 ? i : 0, 1);
+      const i = this.d.spots.findIndex(x => x.stab >= 16); this.d.spots.splice(i >= 0 ? i : 0, 1);
     }
   }
   dueSpots(now = Date.now()) { return this.d.spots.filter(x => x.due <= now); }
   /** spots you could practise right now: due ones, plus new mistakes you haven't seen yet */
   readySpots(now = Date.now()) { return this.d.spots.filter(x => x.due <= now || !x.seen); }
-  /** a short set: due spots first (focus topic favoured), interleaved so no topic comes 3 times in a row; topped up with mastered ones for contrast */
+  /** a short set: due spots first (focus topic favoured), interleaved so no topic comes 3 times in a row.
+   *  Difficulty follows your recent practice (challenge point, rule 215): mostly right → no easy filler, weakest spots first;
+   *  struggling → more spots you already know. Some spots bring their "twin" (same kind of spot, opposite answer) right after (rule 216). */
   practiceSet(n = 6, topic = null, now = Date.now()) {
-    let pool = this.d.spots.filter(x => x.due <= now && (!topic || x.topic === topic));
-    if (pool.length < n) pool = pool.concat(this.d.spots.filter(x => x.due > now && !x.seen && (!topic || x.topic === topic)).sort((a, b) => b.at - a.at));
-    if (topic && pool.length < n) pool = pool.concat(this.d.spots.filter(x => x.topic === topic && x.due > now && x.seen).sort((a, b) => a.due - b.due));
-    pool.sort((a, b) => (b.topic === this.d.focus?.topic) - (a.topic === this.d.focus?.topic) || a.due - b.due);
-    const picked = [];
-    const per = {};
+    const acc = this.d.prac.length >= 8 ? avg(this.d.prac) : null;
+    const hard = acc != null && acc > .85, easy = acc != null && acc < .6;
+    const ok = x => !topic || x.topic === topic;
+    let pool = this.d.spots.filter(x => x.due <= now && ok(x));
+    if (pool.length < n) pool = pool.concat(this.d.spots.filter(x => x.due > now && !x.seen && ok(x)).sort((a, b) => b.at - a.at));
+    if (topic && pool.length < n) pool = pool.concat(this.d.spots.filter(x => ok(x) && x.due > now && x.seen).sort((a, b) => a.due - b.due));
+    pool.sort((a, b) => (b.topic === this.d.focus?.topic) - (a.topic === this.d.focus?.topic) || (hard ? (a.stab - b.stab) : 0) || a.due - b.due);
+    const picked = [], per = {};
     for (const x of pool) { if (picked.length >= n) break; if (picked.includes(x)) continue; if (!topic && (per[x.topic] ?? 0) >= Math.ceil(n / 2)) continue; per[x.topic] = (per[x.topic] ?? 0) + 1; picked.push(x); }
-    // keep it winnable: about 1 in 4 already-mastered spots (the 85% rule)
-    if (picked.length >= 3) { const extra = this.d.spots.filter(x => x.box >= 2 && !picked.includes(x) && (!topic || x.topic === topic)); if (extra.length) picked.splice(Math.floor(picked.length / 2), 0, extra[Math.floor(Math.random() * extra.length)]); }
+    // keep it winnable (the 85% rule): about 1 in 4 already-known spots, more if you're struggling, none if you're cruising
+    const fillers = hard ? 0 : easy ? 2 : picked.length >= 3 ? 1 : 0;
+    for (let k = 0; k < fillers; k++) {
+      const extra = this.d.spots.filter(x => x.stab >= 3 && !picked.includes(x) && ok(x));
+      if (extra.length) picked.splice(Math.floor(picked.length / 2) + k, 0, extra[Math.floor(Math.random() * extra.length)]);
+    }
     // interleave: avoid three of a kind in a row
     for (let i = 2; i < picked.length; i++) if (picked[i].topic === picked[i - 1].topic && picked[i].topic === picked[i - 2].topic) {
       const j = picked.findIndex((x, k) => k > i && x.topic !== picked[i].topic); if (j > 0) [picked[i], picked[j]] = [picked[j], picked[i]];
     }
-    return picked.slice(0, n);
+    let out = picked.slice(0, n);
+    // contrasting pairs: up to two spots get their twin placed right after them
+    let pairs = 0;
+    for (let i = 0; i < out.length && pairs < 2; i++) {
+      const x = out[i]; if (x.twinOf) continue;
+      const tw = this.twinFor(x, out); if (!tw) continue;
+      out.splice(i + 1, 0, { ...tw, twinOf: x.id }); pairs++; i++;
+    }
+    return out.slice(0, n + pairs);
   }
-  grade(spotId, choice, now = Date.now()) {
+  /** a spot like this one (same topic and street, both facing a bet or both not) where the right answer was different */
+  twinFor(x, not = []) {
+    const facing = s => (s.spot.toCall ?? 0) > 0;
+    const C = this.d.spots.filter(y => y.id !== x.id && !not.some(z => z.id === y.id) && y.topic === x.topic && y.answer !== x.answer
+      && y.spot.street === x.spot.street && facing(y) === facing(x));
+    return C.sort((a, b) => b.at - a.at)[0] ?? null;
+  }
+  /** grade a practice answer; sure = how confident you said you were (true / false / null if not asked).
+   *  Memory strength in days (rule 214): sure + right ×2.5, unsure + right ×1.6, wrong → a fifth (back tomorrow at the latest). */
+  grade(spotId, choice, sure = null, now = Date.now()) {
     const x = this.d.spots.find(s => s.id === spotId); if (!x) return null;
     const right = norm(choice) === x.answer;
     x.seen++; if (right) x.right++;
-    x.box = right ? Math.min(BOXES.length - 1, x.box + 1) : 0;
-    x.due = now + BOXES[x.box] * DAY * (right ? 1 : .999);
-    return { right, answer: x.answer, spot: x };
+    const s0 = x.stab || 0;
+    x.stab = right ? Math.min(120, s0 ? s0 * (sure === false ? 1.6 : 2.5) : (sure === false ? 1 : 3)) : Math.min(1, s0 * .2);
+    x.box = x.stab >= 16 ? 3 : x.stab >= 7 ? 2 : x.stab >= 3 ? 1 : 0;
+    x.due = now + Math.max(right ? 1 : .25, x.stab) * DAY;
+    const surprise = !right && sure === true;                    // hypercorrection: a confident miss is the one worth remembering (rule 208)
+    if (surprise) { x.surprise = (x.surprise ?? 0) + 1; x.due = now + .5 * DAY; }
+    this.d.prac.push(right ? 1 : 0); if (this.d.prac.length > 20) this.d.prac.shift();
+    if (sure != null) { const c = sure ? this.d.calib.sure : this.d.calib.unsure; c.n++; if (right) c.right++; }
+    return { right, answer: x.answer, spot: x, surprise };
   }
+
+  // ================================================================ you vs the coach (rules 206–213)
+  /** your own rating of a hand before seeing the review: 'well' | 'mostly' | 'badly'. Returns how it compares. */
+  selfRate(review, rating) {
+    const real = (review?.steps ?? []).filter(st => st.ctx && !((st.kind === 'fold_pre' || st.kind === 'check_bb') && st.verdict === 'good'));
+    if (!real.length) return null;
+    const worst = real.some(st => st.verdict === 'leak') ? 'badly' : real.some(st => st.verdict === 'ok') ? 'mostly' : 'well';
+    const rank = { well: 2, mostly: 1, badly: 0 };
+    const c = this.d.calib.self; c.n++;
+    const diff = rank[rating] - rank[worst];
+    if (diff === 0) c.match++; else if (diff > 0) c.over++; else c.under++;
+    this.d.prefs.skips = 0;
+    // a hand you thought went well but had a costly mistake: bring that spot back sooner (hypercorrection)
+    if (rating === 'well' && worst === 'badly') for (const st of real) if (st.verdict === 'leak' && st.decId) { const sp = this.d.spots.find(x => x.id === st.decId); if (sp) { sp.due = Math.min(sp.due, Date.now() + 3600e3); sp.surprise = (sp.surprise ?? 0) + 1; } }
+    return { rating, actual: worst, match: diff === 0, over: diff > 0, under: diff < 0 };
+  }
+  skipRate() { this.d.prefs.skips = (this.d.prefs.skips ?? 0) + 1; if (this.d.prefs.skips >= 5) this.d.prefs.ask = false; }
+  /** should a hand review ask for your rating first? */
+  wantsRating(review) {
+    if (!this.d.prefs.ask) return false;
+    return (review?.steps ?? []).some(st => st.ctx && !st.ctx.bbCheck && st.kind !== 'fold_pre');
+  }
+  /** "I disagree": the decision stops counting against you and its practice spot goes (Dietvorst et al. 2018: a little control restores trust) */
+  dispute(decId) {
+    const rec = this.d.decisions.find(x => x.id === decId); if (!rec || rec.disputed) return false;
+    rec.disputed = true; this.d.disputes++;
+    const w = rec.w ?? weightOf(rec.verdict, rec.kind);
+    if (rec.topic && w) {
+      const r = this.d.topics[rec.topic];
+      r.err = Math.max(0, r.err - w); r.nErr = Math.max(0, r.nErr - 1); r.cost = Math.max(0, r.cost - (rec.cost || 0)); r.costD = Math.max(0, r.costD - (rec.cost || 0));
+      const k = r.recent.lastIndexOf(0); if (k >= 0) r.recent[k] = 1;
+    }
+    this.d.spots = this.d.spots.filter(x => x.id !== decId);
+    return true;
+  }
+  /** how well your own sense of your play matches the coach, and how often "sure" means right */
+  calibration() {
+    const c = this.d.calib, out = {};
+    if (c.self.n >= 8) out.self = { n: c.self.n, match: c.self.match / c.self.n, over: c.self.over / c.self.n, under: c.self.under / c.self.n };
+    if (c.sure.n >= 6) out.sure = { n: c.sure.n, right: c.sure.right / c.sure.n };
+    if (c.unsure.n >= 4) out.unsure = { n: c.unsure.n, right: c.unsure.right / c.unsure.n };
+    return Object.keys(out).length ? out : null;
+  }
+  /** bandwidth feedback (rule 210): should this step be tucked into "smaller notes"? */
+  isSmall(st) {
+    const mode = this.d.prefs.detail === 'auto' ? (this.phase === 'new' ? 'full' : 'short') : this.d.prefs.detail;
+    if (mode === 'full' || !st.ctx) return false;
+    if (topicsOf(st).includes(this.d.focus?.topic)) return false;
+    if (st.verdict === 'tune') return true;
+    if (st.verdict === 'ok' && (st.cost ?? 0) < .5) return true;
+    if (st.verdict === 'good' && !st.history) return mode === 'short';
+    return false;
+  }
+  /** the if-then plan for big losses (rule 219) */
+  setTiltPlan(on) { this.d.tiltPlan = on ? { at: Date.now(), plan: TILT_PLAN, kept: 0, broke: 0 } : null; }
+  /** call after addHand: was that hand a big loss? (the table shows your plan) */
+  justLostBig() { return !!(this.sess && this.sess.since === 0); }
 
   // ================================================================ focus
   focusCandidates() { return this.topLeaks(3); }
@@ -410,6 +521,7 @@ export class YouModel {
       if (sc > L.score) L.title = P.title;
       L.score += sc; L.per100 = +(L.per100 + P.per100).toFixed(1); L.evidence.unshift(P.line); L.pattern = P.key;
     }
+    for (const L of Object.values(by)) if (this.d.retired.some(x => x.topic === L.topic)) L.back = true;
     return Object.values(by).sort((a, b) => b.score - a.score);
   }
   /** the few leaks worth showing (others are noise next to them) */

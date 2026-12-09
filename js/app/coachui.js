@@ -1,6 +1,6 @@
 // The coach's screens: the Coach tab (an open model of your game), choosing a focus, practice from your own hands,
 // and the coach's lines added to hand reviews and session recaps. Research round 5, rules 172–205.
-import { TOPICS, normAction } from './coachmodel.js';
+import { TOPICS, TILT_PLAN, normAction } from './coachmodel.js';
 import { RANKS, rank, suit } from '../engine/cards.js';
 
 export function makeCoachUI({ $, esc, modal, toast, cardHTML, game, model, getAPs, onChange }) {
@@ -9,6 +9,11 @@ export function makeCoachUI({ $, esc, modal, toast, cardHTML, game, model, getAP
   const cards = cs => (cs || []).map(c => cardHTML(c)).join('');
   const cardTxt = c => (RANKS[rank(c)] === 'T' ? '10' : RANKS[rank(c)]) + '♣♦♥♠'[suit(c)];
   const ACT = { fold: 'Fold', call: 'Call', raise: 'Raise', bet: 'Bet', check: 'Check' };
+  // taps that change something inside an open modal without closing it ([data-cx] buttons; [data-act] still closes)
+  let hooks = {};
+  $('modal-card').addEventListener('click', e => { const b = e.target.closest('[data-cx]'); if (b && hooks[b.dataset.cx]) hooks[b.dataset.cx](b, e); });
+  const setHooks = h => { hooks = h; };
+  const needTxt = s => { const need = s.toCall / (s.pot + s.toCall); return need > 0 ? `need to win 1 in ${(1 / need).toFixed(need > .4 ? 1 : 0)}` : ''; };
   const dayWord = t => { const d = Math.round((Date.now() - t) / 864e5); return d <= 0 ? 'today' : d === 1 ? 'yesterday' : d < 7 ? `${d} days ago` : new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }); };
 
   // ============================================================ the Coach tab
@@ -25,18 +30,20 @@ export function makeCoachUI({ $, esc, modal, toast, cardHTML, game, model, getAP
     if (d.spots.length) parts.push(`<div class="card cz-card"><div class="eyebrow">Practice from your own hands</div>
       <p class="cz-p">${ready ? `<b>${ready} spot${ready === 1 ? '' : 's'}</b> from your hands ${ready === 1 ? 'is' : 'are'} ready.` : 'Nothing due right now.'} You decide first, then see what the coach thinks — trying before you're told is what makes it stick.</p>
       <button class="btn primary wide" data-cz="practice" ${ready ? '' : 'disabled'}>Practice ${Math.min(6, ready) || ''} spot${Math.min(6, ready) === 1 ? '' : 's'}</button>
-      <p class="muted small cz-note">Spots you miss come back the next day; each time you get one right it waits longer (3, 7, 16, then 35 days).</p></div>`);
+      <p class="muted small cz-note">Spots you miss come back the next day; each time you get one right it waits longer — longer still when you were sure. ${pracLine()}</p></div>`);
     parts.push(gameCard());
     const L = model.topLeaks(4);
     if (L.length) parts.push(`<div class="card cz-card"><div class="eyebrow">What's costing you</div>${L.map(l => `<div class="cz-leak">
-        <div class="cz-lt">${esc(l.title)}${l.trend >= .15 ? ' <span class="cz-up">improving</span>' : l.trend <= -.15 ? ' <span class="cz-down">slipping</span>' : ''}</div>
+        <div class="cz-lt">${esc(l.title)}${l.back ? ' <span class="cz-down">back again</span>' : ''}${l.trend >= .15 ? ' <span class="cz-up">improving</span>' : l.trend <= -.15 ? ' <span class="cz-down">slipping</span>' : ''}</div>
         ${l.evidence.map(x => `<div class="cz-ev">${esc(x)}</div>`).join('')}</div>`).join('')}
       <p class="muted small cz-note">Costs are rough estimates from each decision's odds. They're for comparing leaks, not for your bankroll.</p></div>`);
     const S = model.strengths();
     if (S.length) parts.push(`<div class="card cz-card"><div class="eyebrow">What you do well</div>${S.map(s => `<div class="cz-good">✓ ${esc(s.text)} <span class="muted small">(${s.right} of your last ${s.of})</span></div>`).join('')}</div>`);
+    parts.push(calibCard());
     parts.push(mindCard());
     parts.push(readsCard());
     parts.push(sessionsCard());
+    parts.push(prefsCard());
     el.innerHTML = parts.filter(Boolean).join('');
     el.onclick = e => {
       const b = e.target.closest('[data-cz]'); if (!b || b.disabled) return;
@@ -46,6 +53,9 @@ export function makeCoachUI({ $, esc, modal, toast, cardHTML, game, model, getAP
       else if (a === 'pick') pickFocus();
       else if (a === 'retire') { const t = TOPICS[model.d.focus.topic].title; model.retireFocus(); game.save(); toast(`“${t}” — fixed. Nice work.`); renderTab(el); onChange?.(); }
       else if (a.startsWith('set:')) { model.setFocus(a.slice(4)); game.save(); renderTab(el); onChange?.(); }
+      else if (a.startsWith('detail:')) { model.d.prefs.detail = a.slice(7); game.save(); renderTab(el); }
+      else if (a === 'ask') { model.d.prefs.ask = !model.d.prefs.ask; model.d.prefs.skips = 0; game.save(); renderTab(el); }
+      else if (a === 'tiltplan') { model.setTiltPlan(!model.d.tiltPlan); game.save(); toast(model.d.tiltPlan ? 'Plan set. I\'ll remind you right after a big loss.' : 'Plan off.'); renderTab(el); }
     };
   }
 
@@ -79,6 +89,30 @@ export function makeCoachUI({ $, esc, modal, toast, cardHTML, game, model, getAP
         <div class="cz-ns">solid players: ${x.ratio ? `${x.lo}–${x.hi}` : `${pct(x.lo)}–${pct(x.hi)}`} · ${x.n} ${x.ratio ? 'actions' : 'chances'}</div></div>`).join('')}</div></div>`;
   }
 
+  function pracLine() {
+    const P = model.d.prac; if (P.length < 8) return '';
+    const a = P.reduce((x, y) => x + y, 0) / P.length;
+    return a > .85 ? `You're getting ${pct(a)} right lately, so I'm giving you the harder ones.` : a < .6 ? `You're getting ${pct(a)} right lately, so I'm mixing in more you already know.` : '';
+  }
+  // rule 209: how well your gut matches the coach (Kahneman & Klein: in poker, confidence is a poor guide unless you check it)
+  function calibCard() {
+    const c = model.calibration(); if (!c) return '';
+    const lines = [];
+    if (c.self) lines.push(`When you rate your own hands, you agree with the coach <b>${pct(c.self.match)}</b> of the time.${c.self.over >= .25 ? ` About ${pct(c.self.over)} of the time you think a hand went better than it did — those are the hands worth a second look.` : c.self.under >= .25 ? ` You're often harder on yourself than the coach is (${pct(c.self.under)} of hands).` : ''} <span class="muted small">(${c.self.n} hands)</span>`);
+    if (c.sure) lines.push(`In practice, when you're sure you're right <b>${pct(c.sure.right)}</b> of the time${c.unsure ? `; when you're not sure, ${pct(c.unsure.right)}` : ''}.${c.sure.right < .75 ? ' Your “sure” is more confident than it should be — slow down on those.' : c.unsure && c.unsure.right > .75 ? ' You know more than you think.' : ' Your confidence is a good guide.'} <span class="muted small">(${c.sure.n + (c.unsure?.n ?? 0)} answers)</span>`);
+    return `<div class="card cz-card"><div class="eyebrow">Your gut vs the coach</div>${lines.map(x => `<p class="cz-p">${x}</p>`).join('')}</div>`;
+  }
+  // rules 206, 211: how much the coach says, and whether it asks first
+  function prefsCard() {
+    const p = model.d.prefs, cur = p.detail ?? 'auto';
+    const opt = (k, t) => `<button class="cz-seg ${cur === k ? 'on' : ''}" data-cz="detail:${k}">${t}</button>`;
+    return `<div class="card cz-card"><div class="eyebrow">How the coach talks to you</div>
+      <div class="cz-row"><span>Hand reviews</span><span class="cz-segs">${opt('full', 'Full')}${opt('auto', 'Auto')}${opt('short', 'Short')}</span></div>
+      <p class="muted small cz-note">Auto explains everything while you're new (${model.phase === 'new' ? 'that\'s you, for now' : 'you\'re past that'}), then only the decisions that cost you, with smaller notes tucked away.</p>
+      <div class="cz-row"><span>Ask how I think I played first</span><button class="cz-seg ${p.ask ? 'on' : ''}" data-cz="ask">${p.ask ? 'On' : 'Off'}</button></div>
+      ${model.d.disputes ? `<p class="muted small cz-note">You've disagreed with the coach ${model.d.disputes} time${model.d.disputes === 1 ? '' : 's'}; those decisions don't count against you.</p>` : ''}</div>`;
+  }
+
   function mindCard() {
     const t = model.tilt(), l = model.lateSession();
     const lines = [];
@@ -87,7 +121,12 @@ export function makeCoachUI({ $, esc, modal, toast, cardHTML, game, model, getAP
       if (t.afterErr != null && t.baseErr != null) bits.push(`Mistakes in those hands: ${pct(t.afterErr)} of decisions, against ${pct(t.baseErr)} otherwise.`);
       if (t.faster) bits.push(`You also decide faster then (${(t.afterMs / 1000).toFixed(1)}s vs ${(t.baseMs / 1000).toFixed(1)}s).`);
       lines.push(bits.join(' '));
-      if (t.looser || t.sloppier) lines.push(`That's the most common pattern in poker: chasing the loss back. A line some players use: <i>“That pot is gone. The next hand is a new hand.”</i>`);
+      if (t.looser || t.sloppier) {
+        lines.push(`That's the most common pattern in poker: chasing the loss back. What works best is deciding in advance what you'll do, not trying to feel calm.`);
+        const P = model.d.tiltPlan;
+        lines.push(P ? `Your plan: <i>“${esc(P.plan)}”</i>${P.kept + P.broke ? ` You've kept it ${P.kept} of ${P.kept + P.broke} times.` : ''} <button class="linkish" data-cz="tiltplan">Turn off</button>`
+          : `<button class="btn wide" data-cz="tiltplan">Use this plan: “${esc(TILT_PLAN)}”</button>`);
+      }
       else lines.push('Big losses don\'t seem to knock you off your game. That\'s rarer than you\'d think.');
       lines.push(`<span class="muted small">Based on ${t.windows} big losses.</span>`);
     }
@@ -129,69 +168,137 @@ export function makeCoachUI({ $, esc, modal, toast, cardHTML, game, model, getAP
   }
 
   // ============================================================ practice from your own hands
+  // You choose, say how sure you are, then see the answer (ask before telling; hypercorrection; ShadowBox's expert question).
   function practice(topic = null) {
     const set = model.practiceSet(6, topic);
     if (!set.length) { toast('Nothing to practise right now.'); return; }
-    let i = 0, right = 0;
-    const ask = () => {
-      const x = set[i], s = x.spot, bb = s.bb;
-      const facing = s.toCall > 0;
-      const street = s.street[0].toUpperCase() + s.street.slice(1);
-      const situation = s.street === 'preflop'
+    let i = 0, right = 0, surprises = 0;
+    const label = (a, s) => a === 'call' ? `Call ${bbTxt(s.toCall, s.bb)}` : a === 'raise' && !(s.toCall > 0) && s.street !== 'preflop' ? 'Bet' : ACT[a];
+    const bestTxt = (x) => x.answer === 'raise' && !(x.spot.toCall > 0) && x.spot.street !== 'preflop' ? 'Bet' : ACT[x.answer];
+    const sitTxt = s => {
+      const bb = s.bb, facing = s.toCall > 0;
+      return s.street === 'preflop'
         ? (facing ? `${s.toCall > bb ? `${esc(s.villain ?? 'Someone')} has raised. ` : 'Nobody has raised. '}It costs ${bbTxt(s.toCall, bb)} to call.` : 'Nobody raised; you can check.')
         : facing ? `${esc(s.villain ?? 'Someone')} bets. It costs ${bbTxt(s.toCall, bb)} to call into a ${bbTxt(s.pot, bb)} pot.` : `It's checked to you. The pot is ${bbTxt(s.pot, bb)}.`;
+    };
+    const ask = () => {
+      const x = set[i], s = x.spot;
+      const street = s.street[0].toUpperCase() + s.street.slice(1);
       const against = s.against?.length > 1 ? ` You're up against ${s.against.length} players.` : s.against?.length ? ` Against ${esc(s.against[0])}.` : '';
-      const label = a => a === 'call' ? `Call ${bbTxt(s.toCall, bb)}` : a === 'raise' && !facing && s.street !== 'preflop' ? 'Bet' : ACT[a];
+      let choice = null;
       modal(`<button class="modal-x" data-act="close" aria-label="Close">✕</button><div class="eyebrow">Practice · ${i + 1} of ${set.length}${x.topic ? ' · ' + esc(TOPICS[x.topic]?.title ?? '') : ''}</div>
+        ${x.twinOf ? '<p class="cz-twin">This one looks a lot like the last spot. Look closely.</p>' : ''}
         <div class="co-cards cz-spotcards"><span class="co-lbl">You</span>${cards(s.you)}${s.board?.length ? `<span class="co-lbl">Board</span>${cards(s.board)}` : ''}</div>
-        <p class="cz-sit"><b>${street}</b>, ${s.pos === 'last to act' ? 'you act last' : s.pos === 'first or middle to act' ? 'others act after you' : `you're in ${esc(s.pos)}`}. ${situation}${against}</p>
+        <p class="cz-sit"><b>${street}</b>, ${s.pos === 'last to act' ? 'you act last' : s.pos === 'first or middle to act' ? 'others act after you' : `you're in ${esc(s.pos)}`}. ${sitTxt(s)}${against}</p>
         ${s.read ? `<p class="co-read" style="margin-left:0">${esc(s.read)}</p>` : ''}
         <p class="cz-q">What do you do?</p>
-        <div class="cz-acts">${s.opts.map(a => `<button class="btn" data-act="a:${a}">${label(a)}</button>`).join('')}</div>`,
-      Object.fromEntries(s.opts.map(a => [`a:${a}`, () => reveal(x, a)])));
+        <div class="cz-acts">${s.opts.map(a => `<button class="btn" data-cx="pick" data-a="${a}">${label(a, s)}</button>`).join('')}</div>
+        <div class="cz-sure hidden"><p class="cz-q small">How sure are you?</p><div class="cz-acts"><button class="btn primary" data-act="sure">I'm sure</button><button class="btn" data-act="guess">Not sure</button></div></div>`,
+      { sure: () => reveal(x, choice, true), guess: () => reveal(x, choice, false) });
+      setHooks({ pick: b => {
+        choice = b.dataset.a;
+        for (const o of $('modal-card').querySelectorAll('[data-cx="pick"]')) o.classList.toggle('chosen', o === b);
+        $('modal-card').querySelector('.cz-sure')?.classList.remove('hidden');
+      } });
     };
-    const reveal = (x, choice) => {
-      const g = model.grade(x.id, choice); game.save();
-      if (g.right) right++;
-      const s = x.spot, bb = s.bb;
-      const best = g.answer === 'raise' && s.toCall === 0 && s.street !== 'preflop' ? 'Bet' : ACT[g.answer];
+    const reveal = (x, choice, sure) => {
+      setHooks({});
+      if (!choice) { ask(); return; }
+      const g = model.grade(x.id, choice, sure); game.save();
+      if (!g) { next(); return; }
+      if (g.right) right++; if (g.surprise) surprises++;
+      const s = x.spot;
+      const best = bestTxt(x);
       const didTxt = { fold: 'folded', call: 'called', raise: 'raised', bet: 'bet', check: 'checked' }[x.did] ?? x.did;
       const result = x.netBB > 0 ? `won ${x.netBB} BB` : x.netBB < 0 ? `lost ${-x.netBB} BB` : 'broke even';
       const resulting = (x.verdict === 'leak' || x.verdict === 'ok') && x.netBB > 0 ? ' The result was good, but the decision loses over time.' : (x.verdict === 'good' || x.verdict === 'tune') && x.netBB < 0 ? ' The result was bad, but the decision was right.' : '';
       const shown = x.shown?.length ? ` ${x.shown.map(sh => `${esc(sh.name)} had ${sh.cards.map(cardTxt).join(' ')}`).join('; ')}.` : '';
+      const head = g.right ? (sure === false ? '✓ Right — and you know more than you thought' : '✓ Right') : g.surprise ? '✗ Not this time — and you were sure' : '✗ Not quite';
+      const sub = g.surprise ? '<p class="cz-surprise">A confident miss is the most useful kind: these are the ones people remember best once they see why. It\'ll come back soon.</p>' : '';
+      // contrasting pair: put the two spots side by side (rule 216)
+      const prev = x.twinOf ? set.find(y => y.id === x.twinOf) : null;
+      const cmp = prev ? `<div class="cz-cmp"><div class="eyebrow">Compare</div>
+        <div class="cz-cmprow"><span>${cards(prev.spot.you)}${prev.spot.board?.length ? ' ' + cards(prev.spot.board) : ''}</span><span>${prev.spot.toCall > 0 ? `${bbTxt(prev.spot.toCall, prev.spot.bb)} into ${bbTxt(prev.spot.pot, prev.spot.bb)} · ${needTxt(prev.spot)}` : 'checked to you'}</span><b>${bestTxt(prev)}</b></div>
+        <div class="cz-cmprow"><span>${cards(s.you)}${s.board?.length ? ' ' + cards(s.board) : ''}</span><span>${s.toCall > 0 ? `${bbTxt(s.toCall, s.bb)} into ${bbTxt(s.pot, s.bb)} · ${needTxt(s)}` : 'checked to you'}</span><b>${best}</b></div>
+        <p class="cz-p small">Same kind of spot, opposite answer.${prev.spot.toCall > 0 && s.toCall > 0 && needTxt(prev.spot) && needTxt(prev.spot) !== needTxt(s) ? ` The price changed: ${needTxt(prev.spot).replace('need to win ', '')} there, ${needTxt(s).replace('need to win ', '')} here — and so did how often your hand wins.` : ' What changed between them is the thing to remember.'}${TOPICS[x.topic]?.ask ? ` A strong player asks: <i>${esc(TOPICS[x.topic].ask)}</i>` : ''}</p></div>` : '';
+      const expert = !prev && TOPICS[x.topic]?.ask ? `<p class="cz-expert">A strong player here asks: <i>${esc(TOPICS[x.topic].ask)}</i></p>` : '';
       const last = i === set.length - 1;
-      modal(`<div class="eyebrow">Practice · ${i + 1} of ${set.length}</div><h2 class="${g.right ? 'cz-ok' : 'cz-no'}">${g.right ? '✓ Right' : '✗ Not quite'}</h2>
+      modal(`<div class="eyebrow">Practice · ${i + 1} of ${set.length}</div><h2 class="${g.right ? 'cz-ok' : 'cz-no'}">${head}</h2>${sub}
         <p style="margin-bottom:6px">${g.right ? `<b>${best}</b> is the play here.` : `Best here: <b>${best}</b>.`} ${x.verdict === 'leak' || x.verdict === 'ok' ? `In the real hand: ${esc(x.title.toLowerCase())}.` : 'That\'s what you did in the real hand.'}</p>
         <p class="co-why" style="margin-left:0;text-align:left">${esc(x.why)}</p>${x.tip ? `<p class="co-tune" style="margin-left:0;text-align:left">💡 ${esc(x.tip)}</p>` : ''}
+        ${cmp}${expert}
         <p class="co-outcome">In the real hand you ${didTxt} and ${result}.${shown}${resulting}</p>
-        <button class="btn primary" data-act="next">${last ? 'Finish' : 'Next spot'}</button>`, { next: () => { if (last) done(); else { i++; ask(); } } });
+        <button class="btn primary" data-act="next">${last ? 'Finish' : 'Next spot'}</button>`, { next });
     };
+    const next = () => { if (i === set.length - 1) done(); else { i++; ask(); } };
     const done = () => {
+      setHooks({});
       const missed = set.length - right;
       modal(`<div class="eyebrow">Practice</div><h2>${right} of ${set.length} right</h2>
-        <p>${missed ? `The ${missed} you missed will come back tomorrow.` : 'All right.'} The ones you got right wait longer before coming back. Spaced out like this, they stick.</p>
+        <p>${missed ? `The ${missed} you missed ${missed === 1 ? 'is' : 'are'} the useful part — ${missed === 1 ? 'it comes' : 'they come'} back soon${surprises ? ', the ones you were sure about soonest' : ''}.` : 'All right.'} The ones you got right wait longer before coming back. Spaced out like this, they stick.</p>
+        ${pracLine() ? `<p class="muted small">${pracLine()}</p>` : ''}
         <button class="btn primary" data-act="ok">Done</button>`, { ok: () => onChange?.() });
     };
     ask();
   }
 
   // ============================================================ lines added to the hand review and recap
-  function reviewExtras(r) {
+  // Before the review: "How do you think you played it?" (rule 206). Skippable; then(result|null) opens the review.
+  function askRating(hand, then) {
+    const r = hand?.review;
+    if (!r || !model.wantsRating(r)) { then(null); return; }
+    modal(`<button class="modal-x" data-act="skip" aria-label="Close">✕</button><div class="eyebrow">Coach · hand #${hand.id}</div><h2>How do you think you played it?</h2>
+      <div class="co-cards"><span class="co-lbl">You</span>${cards(hand.you)}${hand.board?.length ? `<span class="co-lbl">Board</span>${cards(hand.board)}` : ''}</div>
+      <p class="muted small">Judge your decisions, not whether you won. Guessing first, then checking, is how your own judgment gets better.</p>
+      <div class="cz-rate"><button class="btn" data-act="well">Well</button><button class="btn" data-act="mostly">Mostly OK</button><button class="btn" data-act="badly">Made a mistake</button></div>
+      <button class="linkish" data-act="skip">Just show me</button>`, {
+      well: () => then(model.selfRate(r, 'well')), mostly: () => then(model.selfRate(r, 'mostly')), badly: () => then(model.selfRate(r, 'badly')),
+      skip: () => { model.skipRate(); game.save(); then(null); } });
+  }
+  function ratingLine(c) {
+    if (!c) return '';
+    const W = { well: 'it went well', mostly: 'it was mostly OK', badly: 'you made a mistake' };
+    const txt = c.match ? `You said ${W[c.rating]} — the coach agrees.`
+      : c.over ? (c.actual === 'badly' ? `You thought ${W[c.rating]}, but there's a costly decision in here. That gap is the most useful thing a review can show you.` : `You thought ${W[c.rating]}; the coach sees something that could be better.`)
+      : `You were harder on yourself than the coach: ${c.actual === 'well' ? 'these decisions were sound' : 'nothing here was costly'}.`;
+    return `<p class="co-personal co-self">${esc(txt)}</p>`;
+  }
+  function reviewExtras(r, rating = null) {
     const f = model.d.focus;
     const focusHit = f && r.steps.some(st => st.ctx && TOPICS[f.topic].opp(st));
+    const disputed = new Set(model.d.decisions.filter(x => x.disputed).map(x => x.id));
+    setHooks({ dis: b => {
+      const id = b.dataset.id;
+      if (model.dispute(id)) { game.save(); onChange?.(); }
+      b.outerHTML = '<span class="cz-disdone">Noted — this one won\'t count against you. Close spots really can go either way.</span>';
+    } });
     return {
-      top: `${focusHit ? `<div class="co-focus">🎯 Your focus: <b>${esc(TOPICS[f.topic].title)}</b></div>` : ''}${(r.personal ?? []).map(x => `<p class="co-personal">${esc(x)}</p>`).join('')}`,
-      step: st => st.history ? `<p class="co-hist">📈 ${esc(st.history)}</p>` : '',
+      top: `${ratingLine(rating)}${focusHit ? `<div class="co-focus">🎯 Your focus: <b>${esc(TOPICS[f.topic].title)}</b></div>` : ''}${(r.personal ?? []).map(x => `<p class="co-personal">${esc(x)}</p>`).join('')}`,
+      step: st => `${st.history ? `<p class="co-hist">📈 ${esc(st.history)}</p>` : ''}${(st.verdict === 'leak' || st.verdict === 'ok') && st.decId ? (disputed.has(st.decId) ? '<span class="cz-disdone">You disagreed with this one.</span>' : `<button class="cz-dis" data-cx="dis" data-id="${esc(st.decId)}">I disagree</button>`) : ''}`,
+      close: st => st.verdict === 'ok' && (st.cost ?? 0) < .5,
+      small: st => model.isSmall(st),
     };
   }
+  // Structured debrief (rule 218): what went well, one thing to change, your plan
   function recapCard(c) {
     if (!c || !c.dec) return '';
     const lines = [`You made ${c.dec} decision${c.dec === 1 ? '' : 's'} worth reviewing; the coach agreed with ${pct(c.score)} of them.`];
-    if (c.focus && c.focus.n) lines.push(`Focus (${esc(TOPICS[c.focus.topic].title.toLowerCase())}): ${c.focus.right} of ${c.focus.n} right tonight.`);
-    if (c.best) lines.push(`Best decision: ${esc(c.best.title.toLowerCase())}.`);
-    if (c.lesson) lines.push(`One thing for next time — <b>${esc(c.lesson.title.toLowerCase())}</b>: “${esc(c.lesson.plan)}”`);
+    if (c.best) lines.push(`<b>What went well:</b> ${esc(c.best.title.toLowerCase())}.`);
+    if (c.focus && c.focus.n) lines.push(`<b>Your focus</b> (${esc(TOPICS[c.focus.topic].title.toLowerCase())}): ${c.focus.right} of ${c.focus.n} right tonight.`);
+    if (c.lesson) lines.push(`<b>One thing to change:</b> ${esc(c.lesson.title.toLowerCase())}. Next time: “${esc(c.lesson.plan)}”`);
+    if (c.plan) lines.push(`<b>Your plan after big losses:</b> kept ${c.plan.kept} of ${c.plan.kept + c.plan.broke} time${c.plan.kept + c.plan.broke === 1 ? '' : 's'} tonight.${c.plan.broke ? ' Worth another try.' : ' Nice.'}`);
     const ready = model.readySpots().length;
-    return `<div class="rc-coach"><div class="eyebrow">Coach's note</div>${lines.map(x => `<p>${x}</p>`).join('')}${ready ? '<button class="linkish" data-act="practice">Practice spots from tonight ›</button>' : ''}</div>`;
+    const btns = [];
+    if (c.focusOffer && TOPICS[c.focusOffer]) btns.push(`<button class="linkish" data-act="cfocus">Make “${esc(TOPICS[c.focusOffer].title.toLowerCase())}” my focus ›</button>`);
+    if (c.tiltOffer && !model.d.tiltPlan) btns.push(`<p class="small">After big losses tonight your play got looser. A plan that helps: <i>“${esc(TILT_PLAN)}”</i></p><button class="linkish" data-act="ctilt">Use this plan ›</button>`);
+    if (ready) btns.push('<button class="linkish" data-act="practice">Practice spots from tonight ›</button>');
+    return `<div class="rc-coach"><div class="eyebrow">Coach's debrief</div>${lines.map(x => `<p>${x}</p>`).join('')}${btns.join('')}</div>`;
   }
-  return { renderTab, pickFocus, practice, reviewExtras, recapCard };
+  function recapActions(c) {
+    return {
+      cfocus: () => { if (c?.focusOffer) { model.setFocus(c.focusOffer); game.save(); toast(`Focus: ${TOPICS[c.focusOffer].title}`); onChange?.(); } },
+      ctilt: () => { model.setTiltPlan(true); game.save(); toast('Plan set. I\'ll remind you right after a big loss.'); },
+    };
+  }
+  return { renderTab, pickFocus, practice, askRating, reviewExtras, recapCard, recapActions };
 }

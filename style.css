@@ -489,3 +489,25 @@ html { background: #0d0b0a; }
 .co-focus { text-align: left; font-size: 13px; margin: 6px 0 0; color: #f3e2b8; }
 .rc-coach { text-align: left; margin: 14px 0; padding: 12px; border-radius: 14px; background: var(--panel2); border: 1px solid var(--line); }
 .rc-coach p { margin: 6px 0; font-size: 13.5px; color: var(--text); line-height: 1.45; }
+/* coach v3 (research round 6) */
+.cz-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 8px; font-size: 14px; }
+.cz-segs { display: flex; gap: 4px; }
+.cz-seg { background: var(--panel2); border: 1px solid var(--line); color: var(--text); border-radius: 9px; padding: 6px 10px; font-size: 13px; }
+.cz-seg.on { background: #c9a45c; color: #1b1406; border-color: #c9a45c; font-weight: 600; }
+.cz-acts .btn.chosen { outline: 2px solid #c9a45c; background: #c9a45c33; }
+.cz-sure { margin-top: 10px; }
+.cz-twin { font-size: 13px; color: #f3e2b8; margin: 4px 0 2px !important; }
+.cz-surprise { font-size: 13px; color: #f3e2b8; margin: 2px 0 8px !important; text-align: left; }
+.cz-expert { font-size: 13.5px; text-align: left; margin: 8px 0 0 !important; color: #f3e2b8; }
+.cz-cmp { background: var(--panel2); border-radius: 12px; padding: 8px 10px; margin-top: 10px; text-align: left; }
+.cz-cmprow { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: center; font-size: 12.5px; padding: 5px 0; border-top: 1px solid var(--line); }
+.cz-cmprow:first-of-type { border-top: 0; }
+.cz-cmprow .cardf { width: 22px; height: 31px; }
+.cz-cmprow > span:first-child { grid-column: 1 / -1; display: flex; gap: 3px; flex-wrap: wrap; }
+.cz-rate { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+.cz-rate .btn { margin: 0 !important; }
+.cz-dis { background: none; border: 0; color: var(--muted); font-size: 12px; text-decoration: underline; margin: 4px 0 0 32px; padding: 2px 0; }
+.cz-disdone { display: block; font-size: 12px; color: var(--muted); margin: 4px 0 0 32px; }
+.co-small { margin-top: 8px; } .co-small > summary { font-size: 13px; color: var(--muted); padding: 6px 0; }
+.co-self { background: #ffffff10 !important; color: var(--text) !important; }
+.rc-coach .linkish { display: block; margin-top: 6px; text-align: left; }
