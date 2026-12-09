@@ -188,8 +188,8 @@ export function reviewHand(hand, tracker) {
       const strengthTxt = p >= .5 ? `${words} is in the top ${topShare}% of starting hands` : `${words} is weaker than about ${Math.round(p < .5 ? (1 - p) * 100 : 0)}% of starting hands`;
       if (action === 'fold') {
         if (!opened && p >= .85) Object.assign(st, { verdict: 'leak', kind: 'fold_strong_pre', title: 'Folded a strong starting hand', why: `${cap(strengthTxt)}. Nobody had raised, so this was a hand to raise with, not fold.` });
-        else if (opened && eq >= need + .08 && p >= .7) Object.assign(st, { verdict: 'ok', kind: 'tight', title: 'A tight fold', why: `${cap(strengthTxt)}. Against ${villain ?? 'the raise'} you'd win ${oneIn(eq)}, and you only needed ${oneIn(need)} to call. Folding is safe, but you can play this one.` });
-        else Object.assign(st, { verdict: 'good', kind: 'fold_pre', title: 'Good fold', why: `${cap(strengthTxt)}${opened ? ', and someone had already raised' : ''}. Weak hands lose money over time, and folding them is most of good poker.` });
+        else if (opened && eq >= need + .08 && p >= .7) Object.assign(st, { verdict: 'ok', kind: 'tight', title: 'Folded a hand that should continue', why: `${cap(strengthTxt)}. Against ${villain ?? 'the raise'} you'd win ${oneIn(eq)}, and you only needed ${oneIn(need)} to call. Folding here gives up a profitable spot; this hand is a call.` });
+        else Object.assign(st, { verdict: 'good', kind: 'fold_pre', title: 'Correct fold', why: `${cap(strengthTxt)}${opened ? ', and someone had already raised' : ''}. Weak hands lose money over time, and folding them is most of good poker.` });
       } else if (action === 'check') {
         Object.assign(st, { verdict: 'good', kind: 'check_bb', title: 'Free look from the big blind', why: `Nobody raised, so you got to see the flop for free with ${words}.` });
       } else if (action === 'call') {
@@ -200,9 +200,9 @@ export function reviewHand(hand, tracker) {
         else if (!opened && !isSB && !isBB && p < .55) Object.assign(st, { verdict: 'ok', kind: 'limp_weak', title: 'Limped with a so-so hand', why: `${cap(strengthTxt)}. Just calling the big blind invites someone to raise behind you, and then you either fold what you put in or play a weak hand in a bigger pot. With a hand like this, raise or fold.` });
         else if (!opened && !isSB && !isBB && p < .8) Object.assign(st, { verdict: 'tune', kind: 'limp_ok', title: 'Limped in', why: `${cap(strengthTxt)}, good enough to play.`, tune0: `Raising to about 3 BB instead of just calling takes control: you can win the blinds right away, and you'll face fewer players after the flop.` });
         else if (isSB && !opened && p < .3) Object.assign(st, { verdict: 'ok', kind: 'sb_complete', title: 'Completed the small blind with a weak hand', why: `${cap(strengthTxt)}. Half a blind more feels cheap, but you'll act first after the flop with a hand that rarely hits well.` });
-        else Object.assign(st, { verdict: 'good', kind: 'call_pre', title: 'Reasonable call', why: `${cap(strengthTxt)}${opened ? `, and the price was fair: you needed to win ${oneIn(need)} and you'd win ${oneIn(eq)}` : ''}.` });
+        else Object.assign(st, { verdict: 'good', kind: 'call_pre', title: 'Acceptable call', why: `${cap(strengthTxt)}${opened ? `, and the price was fair: you needed to win ${oneIn(need)} and you'd win ${oneIn(eq)}` : ''}.` });
       } else {
-        if (p >= .55 || (late && p >= .4) || (action === 'raise' && to >= (start?.stacks?.[0] ?? 1e9) && p >= .7)) Object.assign(st, { verdict: 'good', kind: 'raise_pre', title: 'Good raise', why: `${cap(strengthTxt)}${late ? ' and you were in a late seat, which helps' : ''}. Raising with good hands wins the blinds now or builds a pot you're likely to win.` });
+        if (p >= .55 || (late && p >= .4) || (action === 'raise' && to >= (start?.stacks?.[0] ?? 1e9) && p >= .7)) Object.assign(st, { verdict: 'good', kind: 'raise_pre', title: 'Correct raise', why: `${cap(strengthTxt)}${late ? ' and you were in a late seat, which helps' : ''}. Raising with good hands wins the blinds now or builds a pot you're likely to win.` });
         else Object.assign(st, { verdict: weight > 1.5 ? 'leak' : 'ok', kind: 'raise_loose_pre', title: 'A loose raise', why: `${cap(strengthTxt)}${late ? '' : ', from an early seat with players still to act behind you'}. This works only if they fold a lot; when they call, you're usually behind.` });
       }
     } else {
@@ -212,23 +212,23 @@ export function reviewHand(hand, tracker) {
       const multi = opps.length > 1 ? ` against ${opps.length} players` : '';
       if (action === 'fold') {
         if (eq >= need + .1 && toCall > 0) Object.assign(st, { verdict: weight > 1 ? 'leak' : 'ok', kind: 'fold_good_odds', title: 'Folded when the price was right', why: `With ${words}, you'd win ${oneIn(eq)}${multi}, and you only needed to win ${oneIn(need)} to make the call pay.${outsTxt}` });
-        else Object.assign(st, { verdict: 'good', kind: 'fold_post', title: 'Good fold', why: `With ${words}, you'd win ${eq < .04 ? '' : 'only '}${oneIn(eq)}, and you needed ${oneIn(need)} to call. Letting this one go saves chips.${outsTxt}` });
+        else Object.assign(st, { verdict: 'good', kind: 'fold_post', title: 'Correct fold', why: `With ${words}, you'd win ${eq < .04 ? '' : 'only '}${oneIn(eq)}, and you needed ${oneIn(need)} to call. Letting this one go saves chips.${outsTxt}` });
       } else if (action === 'call') {
         if (eq < need - .08) Object.assign(st, { verdict: weight > .9 ? 'leak' : 'ok', kind: 'call_no_odds', title: 'Called without the odds', why: `With ${words}, you'd win ${oneIn(eq)}${multi}, but the bet needed you to win ${oneIn(need)}. Calls like this lose money over time, even when they sometimes work.${outsTxt}` });
         else if (strong && lastToAct === false && e.street !== 'river') Object.assign(st, { verdict: 'ok', kind: 'call_strong', title: 'Just called with a strong hand', why: `You'd win ${oneIn(eq)} with ${words}. A raise here charges their weaker hands and draws more.` });
-        else Object.assign(st, { verdict: 'good', kind: 'call_post', title: 'Good call', why: `With ${words}, you'd win ${oneIn(eq)}, and you only needed ${oneIn(need)}.${outsTxt}` });
+        else Object.assign(st, { verdict: 'good', kind: 'call_post', title: 'Correct call', why: `With ${words}, you'd win ${oneIn(eq)}, and you only needed ${oneIn(need)}.${outsTxt}` });
       } else if (action === 'check') {
         if (strong && eq >= .7 && (lastToAct || e.street === 'river')) Object.assign(st, { verdict: weight > 1 ? 'leak' : 'ok', kind: 'missed_value', title: 'Checked a strong hand', why: `With ${words}, you'd win ${oneIn(eq)}. Betting gets paid by worse hands; checking gave them a free card${e.street === 'river' ? ' (here: a free showdown)' : ''}.` });
         else if (strong && !lastToAct) Object.assign(st, { verdict: 'ok', kind: 'check_strong', title: 'Checked a good hand', why: `With ${words} (you'd win ${oneIn(eq)}), leading with a bet is usually better than hoping someone else bets.` });
-        else if (decent) Object.assign(st, { verdict: 'good', kind: 'check', title: 'Sensible check', why: `With ${words}, you'd win ${oneIn(eq)}${multi}: probably ahead, but not by much. Checking keeps the pot a size you're comfortable with.${outsTxt}` });
-        else Object.assign(st, { verdict: 'good', kind: 'check', title: 'Sensible check', why: `With ${words}, you'd win ${oneIn(eq)}${multi}. Checking keeps the pot small when you're not sure you're ahead.${outsTxt}` });
+        else if (decent) Object.assign(st, { verdict: 'good', kind: 'check', title: 'Correct check', why: `With ${words}, you'd win ${oneIn(eq)}${multi}: probably ahead, but not by much. Checking keeps the pot a size you're comfortable with.${outsTxt}` });
+        else Object.assign(st, { verdict: 'good', kind: 'check', title: 'Correct check', why: `With ${words}, you'd win ${oneIn(eq)}${multi}. Checking keeps the pot small when you're not sure you're ahead.${outsTxt}` });
       } else {
         const size = amt / Math.max(1, pot), sizeTxt = size >= 1.2 ? 'an overbet' : size >= .6 ? 'a big bet' : size >= .35 ? 'a medium bet' : 'a small bet';
         const fr = opps.reduce((a, x) => a * tracker.read(x.name).foldRate, 1);
-        if (strong) Object.assign(st, { verdict: 'good', kind: 'value_bet', title: 'Good value bet', why: `You'd win ${oneIn(eq)} with ${words}, so betting makes worse hands pay. ${size < .35 && eq > .8 ? 'You could even bet bigger.' : ''}` });
-        else if (decent) Object.assign(st, { verdict: 'good', kind: 'bet_ok', title: 'Fine bet', why: `With ${words} you'd win ${oneIn(eq)}. ${sizeTxt[0].toUpperCase() + sizeTxt.slice(1)} with a decent hand protects it from draws and can get called by worse.` });
-        else if (drawOuts >= 8 && e.street !== 'river') Object.assign(st, { verdict: 'good', kind: 'semibluff', title: 'Good semi-bluff', why: `You weren't ahead yet (${oneIn(eq)} to win), but with ${words} you had ${drawOuts} cards to improve. Betting can win the pot now, and you can still hit if they call.` });
-        else if (fr >= .5 && opps.length === 1) Object.assign(st, { verdict: 'good', kind: 'bluff_ok', title: 'Reasonable bluff', why: `You were behind (${oneIn(eq)} to win), but ${opps[0].name} has folded to bets ${pct(fr)} of the time tonight, so pressure can work.` });
+        if (strong) Object.assign(st, { verdict: 'good', kind: 'value_bet', title: 'Correct to bet for value', why: `You'd win ${oneIn(eq)} with ${words}, so betting makes worse hands pay. ${size < .35 && eq > .8 ? 'You could even bet bigger.' : ''}` });
+        else if (decent) Object.assign(st, { verdict: 'good', kind: 'bet_ok', title: 'Acceptable bet', why: `With ${words} you'd win ${oneIn(eq)}. ${sizeTxt[0].toUpperCase() + sizeTxt.slice(1)} with a decent hand protects it from draws and can get called by worse.` });
+        else if (drawOuts >= 8 && e.street !== 'river') Object.assign(st, { verdict: 'good', kind: 'semibluff', title: 'Correct semi-bluff', why: `You weren't ahead yet (${oneIn(eq)} to win), but with ${words} you had ${drawOuts} cards to improve. Betting can win the pot now, and you can still hit if they call.` });
+        else if (fr >= .5 && opps.length === 1) Object.assign(st, { verdict: 'good', kind: 'bluff_ok', title: 'Correct spot to bluff', why: `You were behind (${oneIn(eq)} to win), but ${opps[0].name} has folded to bets ${pct(fr)} of the time tonight, so pressure can work.` });
         else Object.assign(st, { verdict: weight > 1 ? 'leak' : 'ok', kind: 'bluff_bad', title: opps.length > 1 ? 'Bluffed into several players' : 'A bluff against someone who calls', why: `With ${words} you'd win ${eq < .04 ? '' : 'only '}${oneIn(eq)}. ${opps.length > 1 ? 'Bluffs rarely get several players to fold at once.' : `${opps[0].name} doesn't fold much (${pct(fr)} of the time tonight), so bluffing them usually costs chips.`}` });
       }
     }
@@ -265,7 +265,7 @@ export function reviewHand(hand, tracker) {
       if (action === 'check' && lastToAct && e.street === 'river' && eq >= .5 && eq < .7 && calls) tune.push(`Thin value: ${main.name} calls with worse hands a lot. A small bet (about a third of the pot) would probably get paid.`);
       if (action === 'check' && lastToAct && e.street !== 'river' && eq < .5 && folds && opps.length === 1) tune.push(`${main.name} folds to bets ${pct(mr.foldRate)} of the time tonight. A small bet here could have taken the pot.`);
       if (action === 'check' && e.street === 'flop' && youRaisedPre && opps.length === 1 && eq >= .35 && eq < .7) tune.push(`You raised before the flop, so a follow-up bet now is believable and often wins the pot straight away.`);
-      if (action === 'fold' && st.verdict === 'good' && need > 0 && eq >= need - .05) tune.push(`This was close. Folding is fine, but it was nearly a call.`);
+      if (action === 'fold' && st.verdict === 'good' && need > 0 && eq >= need - .05) tune.push(`This was close to a call: you needed ${oneIn(need)} and had ${oneIn(eq)}. Folding is defensible, but don't fold any tighter than this.`);
       if (action === 'fold' && mr && mr.shownBig.length >= 2 && mr.bluffy >= .4) tune.push(`Keep in mind ${main.name} has shown bluffs after big bets tonight, so against them a call is closer than the raw odds suggest.`);
     }
     // ---- push or hold back? (fold equity: when a bet makes something happen, and when it doesn't)
@@ -280,9 +280,9 @@ export function reviewHand(hand, tracker) {
       const P = st.push;
       if (P && (st.kind === 'bluff_ok' || st.kind === 'bluff_bad')) {
         const multiN = opps.length;
-        if (P.call === 'push') Object.assign(st, { kind: 'bluff_ok', verdict: 'good', title: 'A good spot to bluff' });
+        if (P.call === 'push') Object.assign(st, { kind: 'bluff_ok', verdict: 'good', title: 'Correct spot to bluff' });
         else if (P.call === 'hold') Object.assign(st, { kind: 'bluff_bad', verdict: weight > 1 ? 'leak' : 'ok', title: multiN > 1 ? 'Bluffed into several players' : 'A bluff that was unlikely to work' });
-        else Object.assign(st, { kind: 'bluff_ok', verdict: 'good', title: 'A borderline bluff' });
+        else Object.assign(st, { kind: 'bluff_ok', verdict: 'tune', title: 'A marginal bluff' });
         st.why = `With ${words} you were behind (you'd win ${oneIn(eq)} if called), so this bet needed folds to make money.`;
       }
       if (P && !P.fits) {
@@ -317,7 +317,8 @@ export function reviewHand(hand, tracker) {
     if (st.read) { if (seenRead.has(villain)) st.read = null; else seenRead.add(villain); }
     if (st.tune0) { tune.unshift(st.tune0); delete st.tune0; }
     st.tune = tune;
-    if ((tune.length || st.sizing?.off) && st.verdict === 'good') st.verdict = 'tune';
+    if (st.sizing?.off && (st.verdict === 'good' || st.verdict === 'tune')) st.title = `Right to ${action === 'raise' ? 'raise' : 'bet'}, wrong size (${st.sizing.off === 'small' ? 'too small' : 'too big'})`;
+    if ((tune.length || st.sizing?.off || /^Slightly/.test(st.sizing?.label ?? '')) && st.verdict === 'good') st.verdict = 'tune';
     st.idea = IDEAS[st.kind] ?? null;
     // ---- what the coach's memory of you needs: which skill this was, what would have been better, roughly what it cost
     {
@@ -365,7 +366,7 @@ const IDEAS = {
   fold_post: 'Good folds don\'t feel like winning, but they\'re where much of the profit comes from: every bet you don\'t pay off with a losing hand is money kept.',
   call_no_odds: 'A call has to win often enough to pay for itself. If the bet is half the pot, you need to win 1 time in 4; pot-sized needs 1 in 3. Calling for less than that loses money over time, even though it sometimes wins.',
   call_strong: 'When you\'re well ahead with cards still to come, raising does two things: it makes weaker hands pay more, and it charges draws the wrong price to chase.',
-  call_post: 'This is what a good call looks like: you compared the price with how often you\'d win, and the price was right.',
+  call_post: 'A call is justified only by the price: how often you need to win against how often you will. Here that comparison favoured calling.',
   missed_value: 'Strong hands make money only when someone pays them off. A check with the best hand lets worse hands off the hook (and, before the river, gives draws a free chance to beat you).',
   check_strong: 'Waiting for someone else to bet works only against aggressive players. Against most home-game players, the one who bets first gets paid.',
   check: 'Checking medium hands is a skill: it keeps the pot small when you might be behind, and lets weaker hands catch up a little or bluff into you.',
@@ -432,10 +433,10 @@ function summarize(steps, hand) {
   const worst = leaks[0] ?? oks[0];
   const best = goods.find(s => !['fold_pre', 'check_bb', 'check'].includes(s.kind)) ?? null;
   const tunes = steps.filter(s => s.verdict === 'tune').sort((a, b) => b.weight - a.weight);
-  const grade = leaks.length ? 'Room to improve' : oks.length ? 'Mostly solid' : tunes.length ? 'Good, with something to sharpen' : 'Well played';
+  const grade = leaks.length ? (leaks.length > 1 ? 'Costly mistakes' : 'A costly mistake') : oks.length ? (oks.length > 1 ? 'Mistakes' : 'A mistake') : tunes.length ? 'Right idea, imprecise execution' : 'No mistakes';
   const tip = worst ? TIPS[worst.kind] ?? null : tunes[0]?.tune?.[0] ?? null;
   const bestAny = best ?? tunes.find(s => !ROUTINE.has(s.kind)) ?? null;
-  return { grade, best: bestAny && bestAny !== worst ? bestAny.title : null, leak: worst?.title ?? null, tip: worst ? tip : null };
+  return { grade, best: bestAny && bestAny !== worst && !leaks.length ? bestAny.title : null, leak: worst?.title ?? null, tip: worst ? tip : null };
 }
 
 /** patterns across the night, once there's enough to go on */
@@ -445,7 +446,7 @@ export function sessionPatterns(tracker) {
     const v = y.vpip / y.dealt;
     if (v > .4) out.push(`You've played ${y.vpip} of ${y.dealt} hands (${pct(v)}). Solid players play about 20 to 30%; the hands you're adding are the ones that lose.`);
     else if (v < .14) out.push(`You've played only ${y.vpip} of ${y.dealt} hands (${pct(v)}). That's very tight: you can open up a little from the last seats before the button.`);
-    else out.push(`You've played ${y.vpip} of ${y.dealt} hands (${pct(v)}), a healthy amount.`);
+    else out.push(`You've played ${y.vpip} of ${y.dealt} hands (${pct(v)}), within the normal range.`);
   }
   const c = y.verdicts;
   const named = { call_no_odds: 'called without the odds', missed_value: 'checked a strong hand you could have bet', call_loose_pre: 'called a raise with a weak starting hand', bluff_bad: 'bluffed someone who doesn\'t fold', fold_good_odds: 'folded when the price was right', limp_weak: 'limped with a so-so hand', call_dominated: 'called a raise with an easily outkicked hand' };

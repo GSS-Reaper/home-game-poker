@@ -61,7 +61,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 window.addEventListener('pagehide', () => checkpoint());
 setInterval(() => { if (typeof sit !== 'undefined' && sit && ui?.busy) checkpoint(); }, 4000);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const VERSION = 'v2.23.0';
+const VERSION = 'v2.23.1';
 const READ_LABEL = { bluffs_big: 'bluff with big bets', always_stabs: 'bet whenever checked to', folds_to_pressure: 'fold under pressure', calls_everything: 'call everything', raise_means_monster: 'only raise with monsters', big_means_strong: 'bet big when strong', snap_is_weak: 'act fast when weak', tight_player: 'only play premium hands' };
 
 const game = new Game();
@@ -907,12 +907,12 @@ function showCoach(hand = ui?.lastCoachHand) {
 }
 function showReview(hand, r) {
   const cards = cs => cs.map(c => cardHTML(c)).join('');
-  const icon = { good: '✓', tune: '✓', ok: '~', leak: '✗' }, label = { good: 'Good', tune: 'Good, could be sharper', ok: 'Could be better', leak: 'Costly' };
+  const icon = { good: '✓', tune: '✓', ok: '~', leak: '✗' }, label = { good: 'Correct', tune: 'Imprecise', ok: 'Mistake', leak: 'Costly mistake' };
   const net = (hand.end?.[0] ?? 0) - (hand.start?.[0] ?? 0);
   const routine = r.steps.filter(isRoutine), real = r.steps.filter(st => !isRoutine(st));
   const xtra = coachUI.reviewExtras(r, hand.rating);
   const stepHTML = st => `<div class="co-step ${st.verdict}">
-      <div class="co-head"><span class="co-ic">${icon[st.verdict]}</span><div><div class="co-verb">${esc(st.verb)}</div><div class="co-title">${esc(st.title)} <span class="co-tag">${xtra.close(st) ? 'Close call' : st.verdict === 'tune' && st.sizing?.off && !(st.tune ?? []).length ? 'Size off' : label[st.verdict]}</span></div></div></div>
+      <div class="co-head"><span class="co-ic">${icon[st.verdict]}</span><div><div class="co-verb">${esc(st.verb)}</div><div class="co-title">${esc(st.title)} <span class="co-tag">${xtra.close(st) ? 'Small mistake' : st.verdict === 'tune' && st.sizing?.off && !(st.tune ?? []).length ? 'Size off' : label[st.verdict]}</span></div></div></div>
       <p class="co-why">${esc(st.why)}</p>${st.idea && !xtra.small(st) ? `<p class="co-idea"><b>The idea:</b> ${esc(st.idea)}</p>` : ''}${st.pattern ? `<p class="co-pattern">🧭 <b>Your game:</b> ${esc(st.pattern)}</p>` : ''}${st.line ? `<div class="co-size co-line ${st.line.fits === false ? 'off' : 'ok'}"><div class="co-size-h">🧵 How this fits your line: <b>${esc(st.line.label)}</b></div>${st.line.text.split('\n\n').map(p => `<p>${esc(p)}</p>`).join('')}</div>` : ''}${st.push ? `<div class="co-size co-push ${st.push.fits ? 'ok' : 'off'}"><div class="co-size-h">⚔️ Push or hold back: <b>${esc(st.push.label)}</b></div>${st.push.text.split('\n\n').map(p => `<p>${esc(p)}</p>`).join('')}</div>` : ''}${st.sizing ? `<div class="co-size ${st.sizing.off ? 'off' : 'ok'}"><div class="co-size-h">📏 The size: <b>${esc(st.sizing.label)}</b></div>${st.sizing.text.split('\n\n').map(p => `<p>${esc(p)}</p>`).join('')}</div>` : ''}${(st.tune ?? []).map(t => `<p class="co-tune">💡 ${esc(t)}</p>`).join('')}${xtra.step(st)}${st.read ? `<p class="co-read">${esc(st.read)}</p>` : ''}
       <details class="co-math"${coachModel.d.prefs.detail === 'short' ? '' : ' open'}><summary>The numbers</summary><p>${esc(st.math)}</p></details></div>`;
   // bandwidth feedback: smaller notes tucked away once you're experienced (or on Short)
@@ -926,7 +926,7 @@ function showReview(hand, r) {
     ${xtra.top}${sum.line && !real.length ? `<p class="co-why" style="margin-left:0">${esc(sum.line)}</p>` : ''}
     <div class="co-list">${steps}</div>${routineTxt}
     ${outcome ? `<p class="co-outcome">${esc(outcome)}</p>` : ''}
-    ${sum.best || sum.leak ? `<div class="co-sum">${sum.best ? `<div><b>Best moment:</b> ${esc(sum.best)}</div>` : ''}${sum.leak ? `<div><b>Biggest leak:</b> ${esc(sum.leak)}</div>` : ''}${sum.tip ? `<div class="co-tip">💡 ${esc(sum.tip)}</div>` : ''}</div>` : ''}
+    ${sum.best || sum.leak ? `<div class="co-sum">${sum.leak ? `<div><b>Biggest mistake:</b> ${esc(sum.leak)}</div>` : ''}${sum.best ? `<div><b>Done right:</b> ${esc(sum.best)}</div>` : ''}${sum.tip ? `<div class="co-tip">💡 ${esc(sum.tip)}</div>` : ''}</div>` : ''}
     ${pats.length ? `<div class="co-night"><div class="eyebrow">Tonight so far</div>${pats.map(x => `<p>${esc(x)}</p>`).join('')}</div>` : ''}
     <button class="btn primary wide" data-act="close" style="margin-top:12px">Got it</button>${coachModel.d.focus ? '' : coachModel.focusCandidates().length ? '<button class="btn ghost wide" data-act="pick">Pick something to work on</button>' : ''}`, { pick: () => coachUI.pickFocus() });
 }

@@ -93,7 +93,7 @@ const SPOT_WORDS = {
   bet_sizing: ['bets and raises', 'picked a size that didn\'t fit the job'], missed_pressure: ['spots where a bet would likely have taken the pot', 'checked or folded instead of betting'],
   forcing_it: ['spots where pushing was unlikely to work', 'pushed anyway'], line_logic: ['follow-up actions', 'chose a follow-up that didn\'t fit your earlier actions'] };
 // does this decision count as a miss for a topic? (sizing and pressure are judged alongside the main verdict)
-const sideErr = (t, st) => t === 'bet_sizing' ? (st.sizing?.off ? .5 : 0) : t === 'missed_pressure' ? (st.push?.call === 'push' && st.push.youDid === 'passive' ? .5 : 0)
+const sideErr = (t, st) => t === 'bet_sizing' ? (st.sizing?.off ? .5 : /^Slightly/.test(st.sizing?.label ?? '') ? .25 : 0) : t === 'missed_pressure' ? (st.push?.call === 'push' && st.push.youDid === 'passive' ? .5 : 0)
   : t === 'forcing_it' ? (st.push?.call === 'hold' && st.push.youDid === 'aggressive' ? .5 : 0) : t === 'line_logic' ? (st.line?.fits === false ? .5 : 0) : null;
 const sideCost = (t, st) => t === 'bet_sizing' ? (st.sizing?.cost ?? 0) : (t === 'missed_pressure' || t === 'forcing_it') ? Math.max(0, Math.abs(st.push?.diffBB ?? 0) * .5) : t === 'line_logic' ? (st.line?.fits === false ? .4 * (st.weight ?? 1) : 0) : null;
 export const topicsOf = st => st.ctx ? Object.keys(TOPICS).filter(t => TOPICS[t].opp(st)) : [];
@@ -361,7 +361,7 @@ export class YouModel {
       } else if (st.verdict === 'good' || st.verdict === 'tune') {
         const t = topicsOf(st).find(x => d.focus?.topic === x) ?? topicsOf(st).find(x => d.topics[x].nErr >= 3);
         if (t && d.focus?.topic === t) { const h = d.focus.hist.slice(-8), r = h.filter(x => x).length; if (h.length >= 3) line = `Focus: ${r} of your last ${h.length} right in this kind of spot.`; }
-        else if (t && (hand.id ?? 0) % 2 === 0) line = `Good — this kind of spot has cost you before (${d.topics[t].nErr} times). This time you got it right.`;
+        else if (t && (hand.id ?? 0) % 2 === 0) line = `This kind of spot has cost you ${d.topics[t].nErr} times. Correct this time; one hand doesn't change the record.`;
       }
       if (!line && st.unusual) line = st.unusual;
       if (line) st.history = line;
@@ -373,7 +373,7 @@ export class YouModel {
       lines.push(`This came ${since} hand${since === 1 ? '' : 's'} after you lost ${Math.round(this.sess?.lastLoss ?? BIG_LOSS_BB)} big blinds.${t?.looser ? ` After big losses you play ${pct(t.afterVpip)} of hands, against ${pct(t.baseVpip)} normally.` : ''}`);
     }
     // resulting: when the result and the decisions disagree
-    if (net <= -10 && handErr === 0 && review.steps.some(st => st.ctx && !st.ctx.bbCheck && st.kind !== 'fold_pre')) lines.push(`You lost ${Math.round(-net)} big blinds, but your decisions were sound. That's the cards, not you — judge the decision, not the result.`);
+    if (net <= -10 && handErr === 0 && review.steps.some(st => st.ctx && !st.ctx.bbCheck && st.kind !== 'fold_pre')) lines.push(`You lost ${Math.round(-net)} big blinds, but the decisions were correct. The loss was variance; judge the decisions, not the result.`);
     else if (net >= 10 && handCostly && handCostly.cost >= 1 && handCostly.verdict === 'leak') lines.push(`You won this pot, but “${handCostly.title.toLowerCase()}” loses over time. It worked this time; don't let the win teach you the wrong lesson.`);
     // every decision worth talking about gets connected to your overall play
     for (const st of review.steps) if (st.ctx && !((st.kind === 'fold_pre' || st.kind === 'check_bb') && st.verdict === 'good')) st.pattern = this.patternFor(st);
@@ -393,7 +393,7 @@ export class YouModel {
     const t = ts.find(missedHere) ?? ts.sort((a, b) => rate(b) - rate(a))[0];
     const r = d.topics[t], rec = r.recent, miss = rec.filter(x => !x).length, n = rec.length;
     const half = Math.floor(n / 2), early = rec.slice(0, half).filter(x => !x).length / Math.max(1, half), late = rec.slice(half).filter(x => !x).length / Math.max(1, n - half);
-    const trend = n >= 10 ? (late > early + .15 ? ' — and more often lately' : late < early - .15 ? ', though less often than before — you\'re improving' : '') : '';
+    const trend = n >= 10 ? (late > early + .15 ? ' — and more often lately' : late < early - .15 ? ', though less often than before' : '') : '';
     const lk = this.leaks(), rank = lk.findIndex(l => l.topic === t);
     const costTxt = rank >= 0 && rank < 3 ? ` It's ${['your costliest', 'your second-costliest', 'your third-costliest'][rank]} leak right now (about ${Math.round(lk[rank].per100)} BB per 100 hands, rough).` : '';
     const [noun, missV] = SPOT_WORDS[t] ?? ['spots like this', 'got it wrong'];
@@ -402,8 +402,8 @@ export class YouModel {
       out = miss >= 3 && miss / n >= .2
         ? `This fits a pattern: of your last ${n} ${noun}, you ${missV} in ${miss}${trend}.${costTxt}`
         : `This isn't typical for you: you got it right in ${n - miss} of your last ${n} ${noun}.`;
-    } else if (miss / n >= .25) out = `Good — this is a spot that often goes wrong for you: of your last ${n} ${noun}, you ${missV} in ${miss}${trend}. Getting it right here is exactly the change that matters.`;
-    else out = `Consistent with your game: you got it right in ${n - miss} of your last ${n} ${noun}.`;
+    } else if (miss / n >= .25) out = `Correct this time, but your record here is poor: of your last ${n} ${noun}, you ${missV} in ${miss}${trend}. One correct decision doesn't fix that.`;
+    else out = `Your record here: ${n - miss} of your last ${n} ${noun} correct.`;
     const extra = this.statNote(st);
     return extra ? `${out} ${extra}` : out;
   }

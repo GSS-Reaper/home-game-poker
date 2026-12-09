@@ -84,16 +84,17 @@ export function pressureLens(x) {
   const did = { fold: 'folded', check: 'checked', call: 'called', bet: 'bet', raise: 'raised' }[action] ?? action;
   let label;
   if (call === 'push') {
-    label = aggressive ? 'Good time to push' : 'A spot to push';
-    paras.push(aggressive ? `You ${did} — the right instinct. By the rough numbers that's worth ${amt} more than ${passDesc}, on average. Winning pots you don't have the best hand in is a big part of beating a table.`
-      : `You ${did}. By the rough numbers, ${betDesc.replace(/^a /, 'a ')} was worth ${amt} more on average than ${passDesc}. This is the kind of spot where pushing your luck makes money: the pot is there for whoever wants it most.`);
+    label = aggressive ? 'Correct to push' : 'Should have pushed';
+    paras.push(aggressive ? `You ${did}. Correct: by the rough numbers that's worth ${amt} more than ${passDesc}, on average.`
+      : `You ${did}. That was a mistake: by the rough numbers, ${betDesc} was worth ${amt} more on average than ${passDesc}. Nobody had shown interest in this pot, and you let it go.`);
   } else if (call === 'hold') {
-    label = aggressive ? 'Not a spot to push' : 'Right to hold back';
-    paras.push(aggressive ? `You ${did}. Here that's likely to cost ${amt} on average compared with ${passDesc}: it won't get enough folds, and when it's called you're usually behind. Aggression works when someone is likely to give up — not as a way to force a result.`
-      : `You ${did} — right. Pushing here would likely cost ${amt} on average: not enough folds, and too often behind when called.`);
+    label = aggressive ? 'Should have held back' : 'Correct to hold back';
+    paras.push(aggressive ? `You ${did}. That was a mistake: it's likely to cost ${amt} on average compared with ${passDesc}. It won't get enough folds, and when it's called you're usually behind. Aggression only works when someone is likely to give up; it doesn't force a result.`
+      : `You ${did}. Correct: pushing here would likely cost ${amt} on average — not enough folds, and too often behind when called.`);
   } else {
-    label = 'Close either way';
-    paras.push(`It's close: pushing and ${passDesc} come out about the same by the rough numbers, so ${aggressive ? 'your bet' : `${did === 'folded' ? 'folding' : did === 'checked' ? 'checking' : 'calling'}`} is fine. Against players who fold more, push; against callers, don't.`);
+    label = 'Marginal';
+    const better = diff > 0 ? 'pushing' : passDesc;
+    paras.push(`It's close by the rough numbers, with ${better} slightly ahead${(diff > 0) === aggressive ? ' — which is what you did' : ` — you chose ${aggressive ? 'to push' : passDesc}, the slightly worse option`}. Against players who fold more, push; against callers, don't.`);
   }
   return { call, youDid, fits, label, text: paras.join('\n\n'), diffBB: +diff.toFixed(1), fe };
 }

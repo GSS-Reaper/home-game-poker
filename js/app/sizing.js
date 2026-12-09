@@ -78,10 +78,10 @@ export function postflopSizing(x) {
   const allinShort = allin && (unit === 'pot' ? frac <= hi * 1.6 : true);
   if (frac < lo * .8) off = 'small';
   else if (frac > hi * 1.3 && !allinShort) off = 'big';
-  if (allin && !off) { label = 'All-in — fine'; paras.push(`You were all-in, so the size was mostly set by your stack. That's fine here.`); }
+  if (allin && !off) { label = 'All-in'; paras.push(`You were all-in, so the size was set mostly by your stack.`); }
   else if (!off) {
-    label = frac < lo ? 'A touch small' : frac > hi ? 'A touch big' : 'Well sized';
-    paras.push(frac < lo ? 'Yours was a little under that, but close enough — this is the kind of small adjustment that adds up over many hands.' : frac > hi ? 'Yours was a little over that, but close enough.' : 'Your size was right in that range. Well judged.');
+    label = frac < lo ? 'Slightly too small' : frac > hi ? 'Slightly too big' : 'Correct size';
+    paras.push(frac < lo ? 'Yours was under that range. Small enough not to be a big error, but it leaves money behind every time, and it adds up over many hands.' : frac > hi ? 'Yours was over that range. Not a big error, but it risks more than the spot needs.' : 'Your size was inside that range.');
   } else if (off === 'small') {
     label = 'Too small';
     paras.push(intent === 'value' ? `Yours was smaller than that. Worse hands that called ${fmt(frac)} would usually have called ${fmt(lo)} too, so the difference is money you didn't collect${drawy && !river ? ' — and you let the draws in cheaply' : ''}.`
@@ -131,14 +131,14 @@ export function preflopSizing(x) {
     const deep = stack != null && stack / bb > 40;
     paras.push(desc, what);
     if (deep && p < .93) { paras.push(`You moved all-in with a deep stack (${Math.round(stack / bb)} BB). With anything short of aces or kings, that risks your whole stack to win a small pot: the hands that call usually beat you, and the hands you beat fold. A normal-sized raise keeps you in the hand for much less.`); return { off: 'big', label: 'Too big', text: paras.join('\n\n'), intent: 'preflop', frac, lo, hi, unit, cost: 2 }; }
-    paras.push(deep ? 'All-in with a premium hand and a deep stack is unusual — a normal raise usually gets more from worse hands — but with hands this strong it\'s rarely a big mistake.' : 'You were short enough that all-in is a natural size.');
+    paras.push(deep ? 'All-in with a deep stack is the wrong size even with a premium hand: a normal raise gets more from worse hands, which fold to an all-in.' : 'You were short enough that all-in is the natural size.');
     return { off: null, label: 'All-in', text: paras.join('\n\n'), intent: 'preflop', frac, lo, hi, unit, cost: 0 };
   }
   const fmt = v => unit === 'x' ? `${v.toFixed(1)}×` : `${v.toFixed(1)} BB`;
   paras.push(desc, what, `Here, aim for about ${fmt(lo)}–${fmt(hi)}${unit === 'x' ? ` (${(lo * lastRaiseTo / bb).toFixed(1)}–${(hi * lastRaiseTo / bb).toFixed(1)} BB)` : ''}: ${reasons.join('; ')}.`);
   let off = null, label;
   if (frac < lo * .85) off = 'small'; else if (frac > hi * 1.35) off = 'big';
-  if (!off) { label = frac < lo ? 'A touch small' : frac > hi ? 'A touch big' : 'Well sized'; paras.push(frac < lo ? 'Yours was a little under that — close enough.' : frac > hi ? 'Yours was a little over that — close enough.' : 'Your size was right in that range.'); }
+  if (!off) { label = frac < lo ? 'Slightly too small' : frac > hi ? 'Slightly too big' : 'Correct size'; paras.push(frac < lo ? 'Yours was under that range: a small error, but an error.' : frac > hi ? 'Yours was over that range: a small error, but an error.' : 'Your size was inside that range.'); }
   else if (off === 'small') { label = 'Too small'; paras.push(`Yours was smaller than that. A small ${raisedPre ? 're-raise' : 'raise'} gives everyone a good price to call, so you end up playing your good hand against more players and worse odds — and you get less money in while you're ahead.`); }
   else { label = 'Too big'; paras.push(`Yours was bigger than that. An oversized ${raisedPre ? 're-raise' : 'raise'} mostly folds out the hands you beat and gets called by the ones that beat you, and it costs more the times you have to give up.`); }
   const cost = off ? Math.abs((lo + hi) / 2 - frac) * (unit === 'x' ? lastRaiseTo / bb : 1) * .25 : 0;

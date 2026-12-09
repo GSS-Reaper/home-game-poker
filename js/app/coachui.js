@@ -38,7 +38,7 @@ export function makeCoachUI({ $, esc, modal, toast, cardHTML, game, model, getAP
         ${l.evidence.map(x => `<div class="cz-ev">${esc(x)}</div>`).join('')}</div>`).join('')}
       <p class="muted small cz-note">Costs are rough estimates from each decision's odds. They're for comparing leaks, not for your bankroll.</p></div>`);
     const S = model.strengths();
-    if (S.length) parts.push(`<div class="card cz-card"><div class="eyebrow">What you do well</div>${S.map(s => `<div class="cz-good">✓ ${esc(s.text)} <span class="muted small">(${s.right} of your last ${s.of})</span></div>`).join('')}</div>`);
+    if (S.length) parts.push(`<div class="card cz-card"><div class="eyebrow">Where you're sound</div>${S.map(s => `<div class="cz-good">✓ ${esc(s.text)} <span class="muted small">(${s.right} of your last ${s.of})</span></div>`).join('')}</div>`);
     parts.push(calibCard());
     parts.push(mindCard());
     parts.push(readsCard());
@@ -51,7 +51,7 @@ export function makeCoachUI({ $, esc, modal, toast, cardHTML, game, model, getAP
       if (a === 'practice') practice();
       else if (a === 'practice-focus') practice(model.d.focus?.topic);
       else if (a === 'pick') pickFocus();
-      else if (a === 'retire') { const t = TOPICS[model.d.focus.topic].title; model.retireFocus(); game.save(); toast(`“${t}” — fixed. Nice work.`); renderTab(el); onChange?.(); }
+      else if (a === 'retire') { const t = TOPICS[model.d.focus.topic].title; model.retireFocus(); game.save(); toast(`“${t}” — marked fixed. It stays on watch.`); renderTab(el); onChange?.(); }
       else if (a.startsWith('set:')) { model.setFocus(a.slice(4)); game.save(); renderTab(el); onChange?.(); }
       else if (a.startsWith('detail:')) { model.d.prefs.detail = a.slice(7); game.save(); renderTab(el); }
       else if (a === 'ask') { model.d.prefs.ask = !model.d.prefs.ask; model.d.prefs.skips = 0; game.save(); renderTab(el); }
@@ -92,8 +92,8 @@ export function makeCoachUI({ $, esc, modal, toast, cardHTML, game, model, getAP
   function pushHTML() {
     const z = model.d.pushes; if (!z || z.push + z.hold < 8) return '';
     const took = z.push ? z.pushTaken / z.push : null, forced = z.hold ? z.holdForced / z.hold : null;
-    const a = took == null ? '' : `<p class="cz-p">When a bet would likely have taken the pot, you bet <b>${pct(took)}</b> of the time (${z.pushTaken} of ${z.push}).${took < .5 ? ' You\'re leaving pots on the table that nobody else wanted.' : took > .8 ? ' You spot these well.' : ''}</p>`;
-    const b = forced == null ? '' : `<p class="cz-p">When pushing was unlikely to work, you pushed anyway <b>${pct(forced)}</b> of the time (${z.holdForced} of ${z.hold}).${forced > .3 ? ' That\'s trying to make something happen when the table won\'t let you.' : forced < .1 ? ' Good discipline.' : ''}</p>`;
+    const a = took == null ? '' : `<p class="cz-p">When a bet would likely have taken the pot, you bet <b>${pct(took)}</b> of the time (${z.pushTaken} of ${z.push}).${took < .5 ? ' You\'re leaving pots on the table that nobody else wanted.' : ''}</p>`;
+    const b = forced == null ? '' : `<p class="cz-p">When pushing was unlikely to work, you pushed anyway <b>${pct(forced)}</b> of the time (${z.holdForced} of ${z.hold}).${forced > .3 ? ' That\'s trying to make something happen when the table won\'t let you.' : ''}</p>`;
     return `<div class="eyebrow" style="margin-top:12px">Pushing your luck</div>${a}${b}`;
   }
   // how big you bet, by what the bet was for, against the range that fits those spots
@@ -121,7 +121,7 @@ export function makeCoachUI({ $, esc, modal, toast, cardHTML, game, model, getAP
     const c = model.calibration(); if (!c) return '';
     const lines = [];
     if (c.self) lines.push(`When you rate your own hands, you agree with the coach <b>${pct(c.self.match)}</b> of the time.${c.self.over >= .25 ? ` About ${pct(c.self.over)} of the time you think a hand went better than it did — those are the hands worth a second look.` : c.self.under >= .25 ? ` You're often harder on yourself than the coach is (${pct(c.self.under)} of hands).` : ''} <span class="muted small">(${c.self.n} hands)</span>`);
-    if (c.sure) lines.push(`In practice, when you're sure you're right <b>${pct(c.sure.right)}</b> of the time${c.unsure ? `; when you're not sure, ${pct(c.unsure.right)}` : ''}.${c.sure.right < .75 ? ' Your “sure” is more confident than it should be — slow down on those.' : c.unsure && c.unsure.right > .75 ? ' You know more than you think.' : ' Your confidence is a good guide.'} <span class="muted small">(${c.sure.n + (c.unsure?.n ?? 0)} answers)</span>`);
+    if (c.sure) lines.push(`In practice, when you're sure you're right <b>${pct(c.sure.right)}</b> of the time${c.unsure ? `; when you're not sure, ${pct(c.unsure.right)}` : ''}.${c.sure.right < .75 ? ' Your “sure” is more confident than it should be — slow down on those.' : c.unsure && c.unsure.right > .75 ? ' Your “not sure” answers are mostly right; trust the reasoning more.' : ''} <span class="muted small">(${c.sure.n + (c.unsure?.n ?? 0)} answers)</span>`);
     return `<div class="card cz-card"><div class="eyebrow">Your gut vs the coach</div>${lines.map(x => `<p class="cz-p">${x}</p>`).join('')}</div>`;
   }
   // rules 206, 211: how much the coach says, and whether it asks first
@@ -148,7 +148,7 @@ export function makeCoachUI({ $, esc, modal, toast, cardHTML, game, model, getAP
         lines.push(P ? `Your plan: <i>“${esc(P.plan)}”</i>${P.kept + P.broke ? ` You've kept it ${P.kept} of ${P.kept + P.broke} times.` : ''} <button class="linkish" data-cz="tiltplan">Turn off</button>`
           : `<button class="btn wide" data-cz="tiltplan">Use this plan: “${esc(TILT_PLAN)}”</button>`);
       }
-      else lines.push('Big losses don\'t seem to knock you off your game. That\'s rarer than you\'d think.');
+      else lines.push('No measurable change in your play after big losses.');
       lines.push(`<span class="muted small">Based on ${t.windows} big losses.</span>`);
     }
     if (l) lines.push(l.worse ? `Late in long sessions (after hand 80), ${pct(l.late)} of your decisions are mistakes, against ${pct(l.early)} earlier. Consider calling it a night sooner.` : `You play as well late in a long session as early on (${pct(l.late)} vs ${pct(l.early)} mistakes).`);
@@ -234,8 +234,8 @@ export function makeCoachUI({ $, esc, modal, toast, cardHTML, game, model, getAP
       const result = x.netBB > 0 ? `won ${x.netBB} BB` : x.netBB < 0 ? `lost ${-x.netBB} BB` : 'broke even';
       const resulting = (x.verdict === 'leak' || x.verdict === 'ok') && x.netBB > 0 ? ' The result was good, but the decision loses over time.' : (x.verdict === 'good' || x.verdict === 'tune') && x.netBB < 0 ? ' The result was bad, but the decision was right.' : '';
       const shown = x.shown?.length ? ` ${x.shown.map(sh => `${esc(sh.name)} had ${sh.cards.map(cardTxt).join(' ')}`).join('; ')}.` : '';
-      const head = g.right ? (sure === false ? '✓ Right — and you know more than you thought' : '✓ Right') : g.surprise ? '✗ Not this time — and you were sure' : '✗ Not quite';
-      const sub = g.surprise ? '<p class="cz-surprise">A confident miss is the most useful kind: these are the ones people remember best once they see why. It\'ll come back soon.</p>' : '';
+      const head = g.right ? '✓ Correct' : g.surprise ? '✗ Wrong — and you were sure' : '✗ Wrong';
+      const sub = g.surprise ? '<p class="cz-surprise">You were confident and wrong. That means the reasoning you\'re using here is off, not just the answer. It comes back within a day.</p>' : '';
       // contrasting pair: put the two spots side by side (rule 216)
       const prev = x.twinOf ? set.find(y => y.id === x.twinOf) : null;
       const cmp = prev ? `<div class="cz-cmp"><div class="eyebrow">Compare</div>
@@ -256,7 +256,7 @@ export function makeCoachUI({ $, esc, modal, toast, cardHTML, game, model, getAP
       setHooks({});
       const missed = set.length - right;
       modal(`<div class="eyebrow">Practice</div><h2>${right} of ${set.length} right</h2>
-        <p>${missed ? `The ${missed} you missed ${missed === 1 ? 'is' : 'are'} the useful part — ${missed === 1 ? 'it comes' : 'they come'} back soon${surprises ? ', the ones you were sure about soonest' : ''}.` : 'All right.'} The ones you got right wait longer before coming back. Spaced out like this, they stick.</p>
+        <p>${missed ? `You missed ${missed}. ${missed === 1 ? 'It comes' : 'They come'} back soon${surprises ? ', the ones you were sure about soonest' : ''}.` : 'No misses.'} The ones you got right wait longer before coming back. Spaced out like this, they stick.</p>
         ${pracLine() ? `<p class="muted small">${pracLine()}</p>` : ''}
         <button class="btn primary" data-act="ok">Done</button>`, { ok: () => onChange?.() });
     };
@@ -291,7 +291,7 @@ export function makeCoachUI({ $, esc, modal, toast, cardHTML, game, model, getAP
     setHooks({ dis: b => {
       const id = b.dataset.id;
       if (model.dispute(id)) { game.save(); onChange?.(); }
-      b.outerHTML = '<span class="cz-disdone">Noted — this one won\'t count against you. Close spots really can go either way.</span>';
+      b.outerHTML = '<span class="cz-disdone">Noted. This decision won\'t count against your record.</span>';
     } });
     return {
       top: `${ratingLine(rating)}${focusHit ? `<div class="co-focus">🎯 Your focus: <b>${esc(TOPICS[f.topic].title)}</b></div>` : ''}${(r.personal ?? []).map(x => `<p class="co-personal">${esc(x)}</p>`).join('')}`,
@@ -303,11 +303,11 @@ export function makeCoachUI({ $, esc, modal, toast, cardHTML, game, model, getAP
   // Structured debrief (rule 218): what went well, one thing to change, your plan
   function recapCard(c) {
     if (!c || !c.dec) return '';
-    const lines = [`You made ${c.dec} decision${c.dec === 1 ? '' : 's'} worth reviewing; the coach agreed with ${pct(c.score)} of them.`];
-    if (c.best) lines.push(`<b>What went well:</b> ${esc(c.best.title.toLowerCase())}.`);
-    if (c.focus && c.focus.n) lines.push(`<b>Your focus</b> (${esc(TOPICS[c.focus.topic].title.toLowerCase())}): ${c.focus.right} of ${c.focus.n} right tonight.`);
-    if (c.lesson) lines.push(`<b>One thing to change:</b> ${esc(c.lesson.title.toLowerCase())}. Next time: “${esc(c.lesson.plan)}”`);
-    if (c.plan) lines.push(`<b>Your plan after big losses:</b> kept ${c.plan.kept} of ${c.plan.kept + c.plan.broke} time${c.plan.kept + c.plan.broke === 1 ? '' : 's'} tonight.${c.plan.broke ? ' Worth another try.' : ' Nice.'}`);
+    const lines = [`${c.dec} decision${c.dec === 1 ? '' : 's'} reviewed: ${pct(c.score)} correct${c.cost >= 2 ? `, mistakes costing roughly ${Math.round(c.cost)} big blinds (rough estimate)` : ''}.`];
+    if (c.lesson) lines.push(`<b>The main thing to change:</b> ${esc(c.lesson.title.toLowerCase())}. Next time: “${esc(c.lesson.plan)}”`);
+    if (c.focus && c.focus.n) lines.push(`<b>Your focus</b> (${esc(TOPICS[c.focus.topic].title.toLowerCase())}): ${c.focus.right} of ${c.focus.n} correct tonight.${c.focus.right < c.focus.n * .7 ? ' Not fixed yet.' : ''}`);
+    if (c.plan) lines.push(`<b>Your plan after big losses:</b> kept ${c.plan.kept} of ${c.plan.kept + c.plan.broke} time${c.plan.kept + c.plan.broke === 1 ? '' : 's'} tonight.${c.plan.broke ? ' Broken plans are the ones that cost.' : ''}`);
+    if (c.best) lines.push(`<b>Done right:</b> ${esc(c.best.title.toLowerCase())}.`);
     const ready = model.readySpots().length;
     const btns = [];
     if (c.focusOffer && TOPICS[c.focusOffer]) btns.push(`<button class="linkish" data-act="cfocus">Make “${esc(TOPICS[c.focusOffer].title.toLowerCase())}” my focus ›</button>`);

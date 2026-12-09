@@ -47,8 +47,8 @@ export function lineLens(x) {
   if (street === 'preflop') {
     if (was?.action === 'call' && !was.facing && action === 'call' && facing) {
       P.push('Limping and then calling a raise tells the table you have a medium hand that wanted a cheap flop. It puts you in a bigger pot, usually out of position, with a hand you didn\'t think was worth a raise to begin with.');
-      fits = decent || eq >= .45; label = fits ? 'A weak-looking line, but playable' : 'A line that usually costs chips';
-      P.push(fits ? 'With this hand and this price it\'s playable — but next time, raising or folding first avoids the spot.' : 'Next time, decide before the first action: raise or fold. "Limp, then call" is how good hands get outplayed and weak hands get trapped.');
+      fits = decent || eq >= .45; label = fits ? 'A weak line' : 'A line that costs chips';
+      P.push(fits ? 'With this hand and this price the call itself is defensible, but the line is weak: raising or folding first avoids the spot entirely.' : 'Next time, decide before the first action: raise or fold. "Limp, then call" is how good hands get outplayed and weak hands get trapped.');
     } else if (thisStreet.length && action === 'raise' && thisStreet.at(-1).action === 'call' && !thisStreet.at(-1).facing) {
       P.push('Limping and then re-raising (a "limp-raise") is one of the strongest signals you can give before the flop. Most players only do it with aces or kings.');
       fits = eq >= .6; label = fits ? 'Strong line, strong hand' : 'A big story without the hand';
@@ -63,14 +63,14 @@ export function lineLens(x) {
     const leading = wasAgg || (street === 'flop' && preRole === 'raiser');
     if (leading && action === 'check') {
       P.push(`What a check here signals: you've slowed down. After ${street === 'flop' ? 'raising before the flop' : 'betting the last street'}, a check says "I don't love my hand any more", and many players will bet into you to take the pot.`);
-      if (hand === 'strong') { fits = !!bluffy; label = fits ? 'A trap — reasonable against this player' : 'Gave up the lead with a strong hand';
+      if (hand === 'strong') { fits = !!bluffy; label = fits ? 'A trap against an aggressive player' : 'Gave up the lead with a strong hand';
         P.push(fits ? `With a strong hand that can work as a trap: ${villain} bluffs often enough that they may bet for you.` : `With a strong hand, the natural follow-up is to keep betting: the story you've been telling ("I'm strong") is true, and worse hands that called before often call again. Checking gives a free card and makes you rely on them betting.`); }
-      else if (hand === 'medium') { fits = true; label = 'Sensible slow-down';
+      else if (hand === 'medium') { fits = true; label = 'Correct slow-down';
         P.push(`With a medium hand, that's often right: it keeps the pot small, lets weaker hands catch up a little or bluff, and avoids getting raised off your hand. ${river ? 'On the river it also gets you to a cheap showdown.' : 'You can still call a reasonable bet.'}`); }
-      else if (hand === 'draw') { fits = !(scare && foldy && !multi); label = fits ? 'Taking a free card — fine' : 'Could have kept the story going';
-        P.push(fits ? 'With a draw, checking takes a free card. That\'s fine, though ${again} would have kept your story going and added a way to win (them folding).' : `With a draw, this was a good card to keep betting: ${scare.text}, which fits the strong hand your earlier bet suggested, and ${villain} folds to bets ${pctTxt(vRead.foldRate)} of the time. ${again[0].toUpperCase() + again.slice(1)} wins the pot often, and you still have your outs when called.`); }
-      else { const barrel = scare && foldy && !multi; fits = !barrel; label = barrel ? 'Gave up when the story still worked' : 'Giving up — reasonable';
-        P.push(barrel ? `With nothing, this is a spot where ${again} tells a consistent story: ${scare.text}, and that card fits the strong hand you've been representing. ${villain} folds to bets ${pctTxt(vRead.foldRate)} of the time. Checking now announces you were bluffing and gives up the pot.` : `With nothing, giving up is fine here: ${multi ? `several players are still in, so ${again} rarely gets everyone to fold` : sticky ? `${villain} calls a lot, so ${again} usually just costs more` : `the card didn't change much, so ${again} tells no new story`}. Just be aware a check-then-fold line is easy for observant players to read.`); }
+      else if (hand === 'draw') { fits = !(scare && foldy && !multi); label = fits ? 'Taking a free card' : 'Gave up a story that worked';
+        P.push(fits ? `With a draw, checking takes a free card. Defensible, but ${again} would have kept your story going and added a way to win (them folding).` : `With a draw, this was a good card to keep betting: ${scare.text}, which fits the strong hand your earlier bet suggested, and ${villain} folds to bets ${pctTxt(vRead.foldRate)} of the time. ${again[0].toUpperCase() + again.slice(1)} wins the pot often, and you still have your outs when called.`); }
+      else { const barrel = scare && foldy && !multi; fits = !barrel; label = barrel ? 'Gave up when the story still worked' : 'Giving up';
+        P.push(barrel ? `With nothing, this is a spot where ${again} tells a consistent story: ${scare.text}, and that card fits the strong hand you've been representing. ${villain} folds to bets ${pctTxt(vRead.foldRate)} of the time. Checking now announces you were bluffing and gives up the pot.` : `With nothing, giving up is correct here: ${multi ? `several players are still in, so ${again} rarely gets everyone to fold` : sticky ? `${villain} calls a lot, so ${again} usually just costs more` : `the card didn't change much, so ${again} tells no new story`}. Just be aware a check-then-fold line is easy for observant players to read.`); }
     } else if (leading && action === 'bet') {
       const prevFrac = wasAgg ? was.frac : null;
       const shrink = !allin && was?.street !== 'preflop' && prevFrac != null && frac != null && frac < prevFrac * .5 && prevFrac >= .5;
@@ -83,7 +83,7 @@ export function lineLens(x) {
     } else if (!leading && action === 'bet') {
       P.push(street === 'flop' && preRole === 'caller' ? 'You called before the flop and now bet first (a "lead" or "donk" bet). Since the raiser usually bets, leading out sends a clear message: the flop hit you.'
         : `You hadn't been betting, and now you bet. That changes the story: it says the ${street} improved your hand${checkedThisStreet ? ', or that their check showed weakness' : ''}.`);
-      if (hand === 'strong' || hand === 'medium') { fits = true; label = 'A believable change of story'; P.push('With your hand, that story is true, so it\'s a fine way to build the pot.'); }
+      if (hand === 'strong' || hand === 'medium') { fits = true; label = 'A believable change of story'; P.push('With your hand, that story is true, so it builds the pot correctly.'); }
       else { fits = pushCall ? pushCall !== 'hold' : !!scare || (foldy && !multi); label = fits ? 'A well-timed change of story' : 'A story that doesn\'t add up';
         P.push(fits ? `Without much of a hand, it works because ${scare ? scare.text + ' — a card that could plausibly have helped you' : (vRead && villain ? `${villain} folds often (${pctTxt(vRead.foldRate)})` : 'nobody had shown strength, so a bet was likely to take the pot')}.` : 'Without a hand, and with nothing on the board that changed the picture, it\'s a story that\'s easy to call.'); }
     } else return null;
@@ -91,10 +91,10 @@ export function lineLens(x) {
     if (thisStreet.some(s => s.action === 'check') && action === 'raise') {
       P.push('A check-raise is one of the strongest signals in poker: you invited a bet and then raised it. Most players fold everything but strong hands and good draws.');
       fits = hand === 'strong' || hand === 'draw' || (foldy && !multi); label = fits ? 'Strong signal, fits the hand' : 'A strong signal without a hand to back it';
-      P.push(fits ? (hand === 'strong' ? 'You had the hand for it. Good.' : hand === 'draw' ? 'With a draw it\'s a classic semi-bluff: lots of folds, and outs when called.' : `As a bluff it can work against ${villain}, who folds a lot.`) : 'Without a strong hand or a draw, this tends to get called by exactly the hands that beat you.');
+      P.push(fits ? (hand === 'strong' ? 'You had the hand for it.' : hand === 'draw' ? 'With a draw it\'s a classic semi-bluff: lots of folds, and outs when called.' : `As a bluff it can work against ${villain}, who folds a lot.`) : 'Without a strong hand or a draw, this tends to get called by exactly the hands that beat you.');
     } else if (wasAgg && action === 'fold') {
       P.push(`You bet ${was.street === street ? 'earlier this street' : `the ${was.street}`} and now folded to their bet. Betting and then folding isn't wrong — their bet is new information — but it does mean the chips you bet earlier bought you nothing.`);
-      fits = hand === 'air' || eq < .2; label = fits ? 'Fair: the earlier bet was a try, this is the price of it' : 'Bet-then-fold with a hand that could continue';
+      fits = hand === 'air' || eq < .2; label = fits ? 'Bet, then folded' : 'Bet-then-fold with a hand that could continue';
       P.push(fits ? 'With little to show for it, letting go is right.' : 'With a real hand, you had already invested; check the price before letting it go.');
     } else if (wasAgg && action === 'call') {
       P.push(`After betting yourself, calling their bet tells the table "I still like my hand, but not enough to raise". That's a medium-strength signal.`);
