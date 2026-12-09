@@ -8,8 +8,9 @@
 // Returns { call: 'push'|'hold'|'close', youDid: 'aggressive'|'passive', fits: bool, label, text, diffBB, fe } or null.
 
 const pctTxt = x => `${Math.round(x * 100)}%`;
-const oneIn = p => p <= 0 ? 'almost never' : p >= .95 ? 'almost always' : `about 1 time in ${(1 / p).toFixed(p > .4 ? 1 : 0)}`;
+const oneIn = p => p <= 0 ? 'almost never' : p >= .9 ? 'almost always' : p >= .5 ? 'more often than not' : `about 1 time in ${(1 / p).toFixed(p > .4 ? 1 : 0)}`;
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+const cap = s => s[0].toUpperCase() + s.slice(1);
 const list = xs => xs.length <= 1 ? (xs[0] ?? '') : xs.slice(0, -1).join(', ') + ' and ' + xs.at(-1);
 
 export function pressureLens(x) {
@@ -72,14 +73,15 @@ export function pressureLens(x) {
   const call = diff > thresh ? 'push' : diff < -thresh ? 'hold' : 'close';
   const fits = call === 'close' || (call === 'push') === aggressive;
   const paras = [];
-  const lead = pre ? 'Everyone folded to you, so the question is whether to try to take the blinds.' : 'Beyond your cards, the question is whether a bet would make something happen — win the pot right now, without the best hand.';
-  paras.push(lead);
+  // only the factors that decided it: the ones on the winning side first, at most two per side
+  const P2 = pros.filter(Boolean), C2 = cons.filter(Boolean);
   const why = [];
-  if (pros.length) why.push(`In favour of pushing: ${list(pros.filter(Boolean))}.`);
-  if (cons.length) why.push(`Against it: ${list(cons.filter(Boolean))}.`);
+  const forTxt = P2.length ? `${pre ? 'Everyone folded to you' : 'For a bet'}: ${list(P2.slice(0, 2))}.` : '';
+  const agTxt = C2.length ? `Against it: ${list(C2.slice(0, 2))}.` : '';
+  if (diff >= 0) { if (forTxt) why.push(forTxt); if (agTxt && C2.length) why.push(agTxt); } else { if (agTxt) why.push(agTxt); if (forTxt) why.push(forTxt); }
   paras.push(why.join(' '));
   const needFold = pre ? null : (toCall > 0 ? null : .66 / 1.66);
-  paras.push(`Roughly, ${betDesc} would win right away ${oneIn(fe)} (${pctTxt(fe)})${needFold ? `, and a bet that size needs to work ${pctTxt(needFold)} of the time to pay for itself on its own` : ''}${!pre && outs >= 8 && street !== 'river' ? ' — less, counting the times you hit when called' : ''}.`);
+  paras.push(`${cap(betDesc)} would win right away ${oneIn(fe)} (${pctTxt(fe)})${needFold && fe > .15 ? `; on its own it needs to work ${pctTxt(needFold)} of the time` : ''}${!pre && outs >= 8 && street !== 'river' && fe > .15 ? ', less counting your outs' : ''}.`);
   const amt = Math.abs(diff) < 1 ? 'a little' : `roughly ${Math.abs(diff).toFixed(Math.abs(diff) < 3 ? 1 : 0)} big blinds`;
   const did = { fold: 'folded', check: 'checked', call: 'called', bet: 'bet', raise: 'raised' }[action] ?? action;
   let label;
@@ -96,5 +98,5 @@ export function pressureLens(x) {
     const better = diff > 0 ? 'pushing' : passDesc;
     paras.push(`It's close by the rough numbers, with ${better} slightly ahead${(diff > 0) === aggressive ? ' — which is what you did' : ` — you chose ${aggressive ? 'to push' : passDesc}, the slightly worse option`}. Against players who fold more, push; against callers, don't.`);
   }
-  return { call, youDid, fits, label, text: paras.join('\n\n'), diffBB: +diff.toFixed(1), fe };
+  return { call, youDid, fits, label, text: paras.join('\n\n'), diffBB: +diff.toFixed(1), fe, pros: pros.filter(Boolean), cons: cons.filter(Boolean), betDesc, passDesc };
 }

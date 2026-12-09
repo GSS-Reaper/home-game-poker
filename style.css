@@ -524,3 +524,17 @@ html { background: #0d0b0a; }
 .co-pattern { font-size: 13.5px; line-height: 1.45; margin: 8px 0 0 32px; text-align: left; color: var(--text); background: #5b7fb91f; border-radius: 10px; padding: 7px 10px; }
 .co-push { border-left-color: #6f9ed9; } .co-push.off { border-left-color: #d9a441; }
 .co-line { border-left-color: #a98bd6; } .co-line.off { border-left-color: #d9a441; }
+/* on-device AI coach */
+.co-ai { margin: 6px 0 0 32px; text-align: left; }
+.co-ai p { font-size: 14.5px; line-height: 1.5; margin: 0 0 6px; }
+.co-ai-wait, .co-ai-note { color: var(--muted); font-size: 13px !important; font-style: italic; }
+.co-ai-cursor { opacity: .6; }
+.co-more { margin: 4px 0 0 32px; }
+.co-more > summary { font-size: 13px; color: var(--muted); padding: 6px 0; }
+.co-more .co-why, .co-more .co-idea, .co-more .co-pattern, .co-more .co-size, .co-more .co-tune, .co-more .co-read, .co-more .co-hist, .co-more .co-math, .co-more .cz-dis, .co-more .cz-disdone { margin-left: 0; }
+.ai-models { display: flex; flex-direction: column; gap: 6px; margin: 8px 0 4px; }
+.ai-models .cz-seg { text-align: left; padding: 9px 12px; }
+.ai-bar { height: 8px; background: var(--panel2); border-radius: 4px; overflow: hidden; margin: 10px 0 4px; }
+.ai-bar > div { height: 100%; background: #c9a45c; transition: width .3s; }
+.ai-err { color: #e6a15c; }
+.cz-seg.on .muted { color: #1b1406b0; }

@@ -54,7 +54,7 @@ export function lineLens(x) {
       fits = eq >= .6; label = fits ? 'Strong line, strong hand' : 'A big story without the hand';
       P.push(fits ? 'With your hand, telling that story is fine — just know it gets respect, so you may win less.' : 'Your hand doesn\'t match that story, and good players will notice when it\'s shown down.');
     } else return null;
-    return { fits, label, text: P.join('\n\n') };
+    return { fits, label, text: P.join('\n\n'), lineSoFar: lineText(line), signal: P[1] ?? '' };
   }
 
   // ---- after the flop
@@ -102,5 +102,5 @@ export function lineLens(x) {
       P.push(fits ? 'That fits your hand.' : 'With a strong hand, raising continues your story and gets more in while you\'re ahead.');
     } else return null;
   } else return null;
-  return { fits, label, text: P.join('\n\n') };
+  return { fits, label, text: P.join('\n\n'), lineSoFar: lineText(line), signal: P[1] ?? '' };
 }

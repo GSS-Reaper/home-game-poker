@@ -95,7 +95,7 @@ export function postflopSizing(x) {
   }
   const mid = (lo + hi) / 2;
   const cost = off ? Math.abs(mid - frac) * (unit === 'x' ? facingTo : pot) / bb * .08 : 0;
-  return { off, label, text: paras.join('\n\n'), intent, frac, lo, hi, unit, cost: +cost.toFixed(1) };
+  return { off, label, text: paras.join('\n\n'), intent, frac, lo, hi, unit, cost: +cost.toFixed(1), reasons: reasons.filter(Boolean), sizeDesc, purpose: paras[1] };
 }
 
 export function preflopSizing(x) {
@@ -142,5 +142,5 @@ export function preflopSizing(x) {
   else if (off === 'small') { label = 'Too small'; paras.push(`Yours was smaller than that. A small ${raisedPre ? 're-raise' : 'raise'} gives everyone a good price to call, so you end up playing your good hand against more players and worse odds — and you get less money in while you're ahead.`); }
   else { label = 'Too big'; paras.push(`Yours was bigger than that. An oversized ${raisedPre ? 're-raise' : 'raise'} mostly folds out the hands you beat and gets called by the ones that beat you, and it costs more the times you have to give up.`); }
   const cost = off ? Math.abs((lo + hi) / 2 - frac) * (unit === 'x' ? lastRaiseTo / bb : 1) * .25 : 0;
-  return { off, label, text: paras.join('\n\n'), intent: 'preflop', frac, lo, hi, unit, cost: +cost.toFixed(1) };
+  return { off, label, text: paras.join('\n\n'), intent: 'preflop', frac, lo, hi, unit, cost: +cost.toFixed(1), reasons, sizeDesc: desc, purpose: what };
 }

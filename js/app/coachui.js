@@ -2,6 +2,7 @@
 // and the coach's lines added to hand reviews and session recaps. Research round 5, rules 172–205.
 import { TOPICS, TILT_PLAN, normAction } from './coachmodel.js';
 import { RANKS, rank, suit } from '../engine/cards.js';
+import * as AI from './aicoach.js';
 
 export function makeCoachUI({ $, esc, modal, toast, cardHTML, game, model, getAPs, onChange }) {
   const pct = x => Math.round(100 * x) + '%';
@@ -27,6 +28,7 @@ export function makeCoachUI({ $, esc, modal, toast, cardHTML, game, model, getAP
         <p class="cz-p muted small">Hands so far: ${d.hands}.</p></div>`);
     }
     parts.push(focusCard());
+    parts.push(`<div class="card cz-card" id="ai-card">${aiCardInner()}</div>`);
     if (d.spots.length) parts.push(`<div class="card cz-card"><div class="eyebrow">Practice from your own hands</div>
       <p class="cz-p">${ready ? `<b>${ready} spot${ready === 1 ? '' : 's'}</b> from your hands ${ready === 1 ? 'is' : 'are'} ready.` : 'Nothing due right now.'} You decide first, then see what the coach thinks — trying before you're told is what makes it stick.</p>
       <button class="btn primary wide" data-cz="practice" ${ready ? '' : 'disabled'}>Practice ${Math.min(6, ready) || ''} spot${Math.min(6, ready) === 1 ? '' : 's'}</button>
@@ -53,6 +55,7 @@ export function makeCoachUI({ $, esc, modal, toast, cardHTML, game, model, getAP
       else if (a === 'pick') pickFocus();
       else if (a === 'retire') { const t = TOPICS[model.d.focus.topic].title; model.retireFocus(); game.save(); toast(`“${t}” — marked fixed. It stays on watch.`); renderTab(el); onChange?.(); }
       else if (a.startsWith('set:')) { model.setFocus(a.slice(4)); game.save(); renderTab(el); onChange?.(); }
+      else if (a.startsWith('ai')) { aiAction(a, el); return; }
       else if (a.startsWith('detail:')) { model.d.prefs.detail = a.slice(7); game.save(); renderTab(el); }
       else if (a === 'ask') { model.d.prefs.ask = !model.d.prefs.ask; model.d.prefs.skips = 0; game.save(); renderTab(el); }
       else if (a === 'tiltplan') { model.setTiltPlan(!model.d.tiltPlan); game.save(); toast(model.d.tiltPlan ? 'Plan set. I\'ll remind you right after a big loss.' : 'Plan off.'); renderTab(el); }
@@ -88,6 +91,79 @@ export function makeCoachUI({ $, esc, modal, toast, cardHTML, game, model, getAP
         <div class="cz-nv"><b>${x.ratio ? x.value.toFixed(1) : pct(x.value)}</b> <span class="cz-tag ${x.judge}">${word[x.judge]}</span></div>
         <div class="cz-ns">solid players: ${x.ratio ? `${x.lo}–${x.hi}` : `${pct(x.lo)}–${pct(x.hi)}`} · ${x.n} ${x.ratio ? 'actions' : 'chances'}</div></div>`).join('')}</div>${pushHTML()}${sizesHTML()}</div>`;
   }
+  // ============================================================ on-device AI coach
+  const aiPrefs = () => (model.d.prefs.ai ??= { on: false, model: AI.AI_MODELS[0].id });
+  const aiModel = () => AI.AI_MODELS.find(m => m.id === aiPrefs().model) ?? AI.AI_MODELS[0];
+  let aiDownloaded = null, aiTest = null;
+  function aiCardInner() {
+    const p = aiPrefs(), st = AI.aiState(), m = aiModel();
+    if (!AI.aiSupported()) return `<div class="eyebrow">AI coach on this phone</div><p class="cz-p">This browser can't run the on-device AI (it needs WebGPU, which comes with iOS 26 or later). The built-in coach text is used instead.</p>`;
+    if (aiDownloaded == null) AI.isDownloaded(m).then(v => { aiDownloaded = v; refreshAI(); });
+    const busy = st.status === 'loading';
+    const bar = busy ? `<div class="ai-bar"><div style="width:${Math.round(st.progress * 100)}%"></div></div><p class="muted small">${esc(st.text)}</p>` : '';
+    const err = st.status === 'error' ? `<p class="cz-p ai-err">It didn't load: ${esc(st.error)}</p><p class="muted small">If the app restarted by itself while loading, the phone ran out of memory for this model; try a smaller one.</p>` : '';
+    const opts = AI.AI_MODELS.map(x => `<button class="cz-seg ai-m ${x.id === m.id ? 'on' : ''}" data-cz="aim:${x.id}" ${busy ? 'disabled' : ''}>${x.name} <span class="muted">${x.size}</span></button>`).join('');
+    const ready = st.status === 'ready';
+    return `<div class="eyebrow">AI coach on this phone</div>
+      <p class="cz-p">A small AI model runs on your iPhone, with no internet needed once it's downloaded. It writes each hand review fresh from the coach's analysis, instead of the stock text. It can't change the coach's verdicts, and if it gets a number wrong, the built-in text is shown instead.</p>
+      <div class="ai-models">${opts}</div><p class="muted small cz-note">${esc(m.note)}</p>
+      ${bar}${err}
+      ${aiDownloaded ? `<p class="cz-p small">✓ ${esc(m.name)} is downloaded on this phone.${ready ? ' Loaded and ready.' : ''}</p>` : `<p class="cz-p small">Not downloaded yet. The download is ${m.size} — use Wi-Fi. You only download once.</p>`}
+      <div class="cz-acts">${ready ? '' : `<button class="btn ${aiDownloaded ? '' : 'primary'}" data-cz="aiload" ${busy ? 'disabled' : ''}>${aiDownloaded ? 'Load it' : 'Download'}</button>`}
+        ${ready ? '<button class="btn" data-cz="aitest">Speed test</button>' : ''}</div>
+      ${aiTest ? `<p class="cz-p small">${aiTest.err ? `Test failed: ${esc(aiTest.err)}` : `Wrote at <b>${aiTest.tokensPerSec}</b> word-pieces per second (${aiTest.secs}s). Sample: <i>${esc(aiTest.text)}</i>`}</p>` : ''}
+      <div class="cz-row"><span>Use the AI coach in hand reviews</span><button class="cz-seg ${p.on ? 'on' : ''}" data-cz="aion" ${aiDownloaded || ready ? '' : 'disabled'}>${p.on ? 'On' : 'Off'}</button></div>
+      ${aiDownloaded ? '<button class="linkish" data-cz="aidel">Delete the model from this phone</button>' : ''}`;
+  }
+  function refreshAI() { const el = document.getElementById('ai-card'); if (el) el.innerHTML = aiCardInner(); }
+  AI.onAiState(() => refreshAI());
+  if (typeof window !== 'undefined') window.__hgpAI = AI;   // used by automated tests
+  async function aiAction(a, el) {
+    const p = aiPrefs();
+    if (a.startsWith('aim:')) { p.model = a.slice(4); aiDownloaded = null; aiTest = null; game.save(); refreshAI(); return; }
+    if (a === 'aion') { p.on = !p.on; game.save(); refreshAI(); return; }
+    if (a === 'aiload') { try { await AI.load(aiModel()); aiDownloaded = true; if (!p.on) { p.on = true; game.save(); } toast('AI coach ready'); } catch { } refreshAI(); return; }
+    if (a === 'aitest') { aiTest = null; refreshAI(); try { aiTest = await AI.speedTest(); } catch (err) { aiTest = { err: String(err?.message ?? err) }; } refreshAI(); return; }
+    if (a === 'aidel') { await AI.deleteModel(aiModel()); aiDownloaded = false; p.on = false; game.save(); toast('Model deleted'); refreshAI(); }
+  }
+  const aiOn = () => !!aiPrefs().on && AI.aiSupported();
+  // the AI writes up decisions worth talking about; plain correct checks and folds keep their one-line note
+  const aiWorthy = st => st.verdict !== 'good' || !!st.sizing || (st.push && st.push.call !== 'close' && !(st.push.call === 'hold' && st.push.youDid === 'passive')) || st.line?.fits === false || st.kind === 'call_post' || st.kind === 'value_bet';
+  // the slot in a hand review where the AI note goes
+  function aiSlot(hand, i) {
+    const t = hand.ai?.[i];
+    return `<div class="co-ai" data-ai="${i}">${t ? aiHTML(t) : '<p class="co-ai-wait">The coach is writing…</p>'}</div>`;
+  }
+  const aiHTML = t => t.split(/\n+/).filter(Boolean).map(x => `<p>${esc(x)}</p>`).join('');
+  let aiRun = 0;
+  async function fillAI(hand, r) {
+    const run = ++aiRun;
+    const card = $('modal-card');
+    const slots = [...card.querySelectorAll('.co-ai[data-ai]')];
+    const todo = slots.filter(el => !hand.ai?.[+el.dataset.ai]);
+    if (!todo.length) return;
+    const alive = () => run === aiRun && document.body.contains(todo[0]) && !$('modal').classList.contains('hidden');
+    if (AI.aiState().status !== 'ready') {
+      if (!(await AI.isDownloaded(aiModel()))) { for (const el of todo) fallback(el, r.steps[+el.dataset.ai], 'the AI model isn\'t downloaded on this phone yet — see the Coach tab'); return; }
+      for (const el of todo) el.innerHTML = '<p class="co-ai-wait">Loading the AI coach (a few seconds the first time each session)…</p>';
+      try { await AI.load(aiModel()); } catch (err) { for (const el of todo) fallback(el, r.steps[+el.dataset.ai], 'the AI coach couldn\'t load'); return; }
+    }
+    for (const el of todo) {
+      if (!alive()) return;
+      const i = +el.dataset.ai, st = r.steps[i];
+      el.innerHTML = '<p class="co-ai-wait">The coach is writing…</p>';
+      const res = await AI.writeNote(st, hand, (t, reset) => { if (document.body.contains(el)) el.innerHTML = reset ? '<p class="co-ai-wait">Rewriting…</p>' : aiHTML(t) + '<span class="co-ai-cursor">▍</span>'; }, { cancelled: () => !alive() });
+      if (res.ok) { (hand.ai ??= {})[i] = res.text; if (document.body.contains(el)) el.innerHTML = aiHTML(res.text); }
+      else if (res.reason !== 'cancelled') fallback(el, st, res.reason);
+      else return;
+    }
+  }
+  function fallback(el, st, reason) {
+    if (!document.body.contains(el)) return;
+    el.innerHTML = `<p class="co-ai-note">AI note not used (${esc(reason ?? 'error')}). Built-in review below.</p>`;
+    const det = el.parentElement?.querySelector('details.co-more'); if (det) det.open = true;
+  }
+
   // when to push: how often you took the spots where pressure works, and how often you forced it where it doesn't
   function pushHTML() {
     const z = model.d.pushes; if (!z || z.push + z.hold < 8) return '';
@@ -321,5 +397,5 @@ export function makeCoachUI({ $, esc, modal, toast, cardHTML, game, model, getAP
       ctilt: () => { model.setTiltPlan(true); game.save(); toast('Plan set. I\'ll remind you right after a big loss.'); },
     };
   }
-  return { renderTab, pickFocus, practice, askRating, reviewExtras, recapCard, recapActions };
+  return { renderTab, pickFocus, practice, askRating, reviewExtras, recapCard, recapActions, aiOn, aiWorthy, aiSlot, fillAI };
 }

@@ -377,6 +377,19 @@ export class YouModel {
     else if (net >= 10 && handCostly && handCostly.cost >= 1 && handCostly.verdict === 'leak') lines.push(`You won this pot, but “${handCostly.title.toLowerCase()}” loses over time. It worked this time; don't let the win teach you the wrong lesson.`);
     // every decision worth talking about gets connected to your overall play
     for (const st of review.steps) if (st.ctx && !((st.kind === 'fold_pre' || st.kind === 'check_bb') && st.verdict === 'good')) st.pattern = this.patternFor(st);
+    // what's worth showing for each decision, so the same explanation isn't repeated hand after hand
+    const seen = (this.d.seen ??= {});
+    const fresh = (key, n = 3) => { seen[key] = (seen[key] ?? 0) + 1; return seen[key] <= n; };
+    for (const st of review.steps) {
+      const wrong = st.verdict === 'ok' || st.verdict === 'leak' || st.verdict === 'tune';
+      st.show = {
+        idea: !!st.idea && (wrong ? fresh('idea-wrong:' + st.kind, 6) : fresh('idea:' + st.kind, 2)),
+        push: !!st.push && (!st.push.fits || st.push.call === 'push' || fresh('push:' + st.push.label, 2)),
+        sizePurpose: !!st.sizing && (st.sizing.off ? fresh('sizep-off:' + st.sizing.intent, 4) : fresh('sizep:' + st.sizing.intent, 2)),
+        line: !!st.line && (st.line.fits === false || fresh('line:' + st.line.label, 2)),
+        pattern: !!st.pattern && (!!Object.values(st.missed ?? {}).some(Boolean) || /poor|fits a pattern|isn't typical|Overall:|running/.test(st.pattern) || fresh('pat:' + st.kind, 1)),
+      };
+    }
     const fit = this.handPatterns(review);
     if (fit) lines.unshift(fit);
     review.personal = lines;
