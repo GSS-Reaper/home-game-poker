@@ -14,7 +14,7 @@ export class Table {
     this.sb = opts.sb ?? 1; this.bb = opts.bb ?? 2; this.ante = opts.ante ?? 0;
     this.rng = opts.rng ?? new RNG();
     this.stacks = opts.stacks ? opts.stacks.slice() : Array(this.n).fill(opts.startingStack ?? 200);
-    this.sevenDeuce = opts.sevenDeuce ?? { on: false, amount: 0 };
+    this.sevenDeuce = opts.sevenDeuce ?? { on: false, bbs: 0 };
     this.listeners = opts.listeners ?? [];
     this.button = this.rng.int(this.n);
     this.handId = opts.firstHandId ?? 0;
@@ -235,7 +235,10 @@ export class Table {
 
   /** House rule: win a hand holding 7-2 offsuit and everyone dealt in pays you a bounty. */
   applySevenDeuce(won) {
-    if (!this.sevenDeuce?.on || !this.sevenDeuce.amount) return;
+    if (!this.sevenDeuce?.on) return;
+    // bounty per player = N big blinds at the blinds this hand was played at (grows with tournament levels)
+    const amount = this.sevenDeuce.bbs ? this.sevenDeuce.bbs * this.bb : this.sevenDeuce.amount;
+    if (!amount) return;
     for (const w of Object.keys(won).map(Number)) {
       const h = this.hole[w];
       const rs = h.map(rank).sort((a, b) => a - b);
@@ -243,7 +246,7 @@ export class Table {
         const from = {}; let total = 0;
         for (const s of Object.keys(this.hole).map(Number)) {
           if (s === w) continue;
-          const pay = Math.min(this.sevenDeuce.amount, this.stacks[s]);
+          const pay = Math.min(amount, this.stacks[s]);
           if (pay > 0) { this.stacks[s] -= pay; from[s] = pay; total += pay; }
         }
         this.stacks[w] += total;

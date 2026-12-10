@@ -34,7 +34,7 @@ export const START_BANKROLL = 10000;     // $100
 export const INFUSION = 10000;           // (legacy) cookie jar
 export const BANKROLL_MULT = 4;          // bankroll rule: never sit down with more than a quarter of your bankroll
 export const BACKER = { name: 'Sal', share: .5, payback: 1.5 };   // the backer takes half your winnings until paid back 1.5x
-export const SEVEN_DEUCE_RATE = .0125;   // $0.25 per player in a $20 game
+export const SEVEN_DEUCE_BBS = 3;   // 7-2 bounty: each player pays 3 big blinds (at the current blinds)
 
 export const money = c => {
   const neg = c < 0; c = Math.abs(Math.round(c));
@@ -208,22 +208,20 @@ export class Sitting {
     this.human = { name: S.humanName, interactive: true };
     // seat order: human at seat 0, APs around
     const players = [this.human, ...this.aps];
-    let stacks, sb, bb, sevenAmt;
+    let stacks, sb, bb;
     if (mode === 'cash') {
       stacks = players.map(() => cfg.stake.buyIn); sb = cfg.stake.sb; bb = cfg.stake.bb;
-      sevenAmt = Math.max(1, Math.round(cfg.stake.buyIn * SEVEN_DEUCE_RATE));
       if (!snap) game.s.bankroll -= cfg.stake.buyIn;
       this.buyIns = snap ? snap.buyIns : cfg.stake.buyIn;
     } else {
       stacks = players.map(() => TOURNEY_CHIPS); [sb, bb] = BLIND_LEVELS[0];
-      sevenAmt = Math.max(1, Math.round(TOURNEY_CHIPS * SEVEN_DEUCE_RATE));
       if (!snap) game.s.bankroll -= this.level.buyIn;
       this.blindLevel = snap ? snap.blindLevel : 0; this.finishOrder = snap ? snap.finishOrder.slice() : []; // seats in order of elimination
       if (snap) [sb, bb] = BLIND_LEVELS[this.blindLevel];
     }
     if (snap) stacks = snap.stacks.slice();
     this.table = new Table(players, { sb, bb, stacks, rng: new RNG(game.rng.int(2 ** 31)),
-      sevenDeuce: { on: S.sevenDeuce, amount: sevenAmt }, firstHandId: game.s.career.hands });
+      sevenDeuce: { on: S.sevenDeuce, bbs: SEVEN_DEUCE_BBS }, firstHandId: game.s.career.hands });
     this.table.listeners.push(ev => { if (ev.type === 'hand_start') this.director.newHand(ev.hand); });
     this.handsHere = snap ? snap.handsHere : 0;
     if (snap) { this.table.button = snap.button; if (snap.sb) this.table.setBlinds(snap.sb, snap.bb, 0); }
