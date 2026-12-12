@@ -20,7 +20,18 @@ export class Table {
     this.handId = opts.firstHandId ?? 0;
     players.forEach((p, i) => { p.seat = i; });
     this.names = Object.fromEntries(players.map((p, i) => [i, p.name]));
+    // rabbit hunting: money paid to see the cards that would have come goes into the NEXT pot ("dead money")
+    this.dead = opts.dead ?? 0; this.deadFrom = { ...(opts.deadFrom ?? {}) }; this.rabbit = null;
   }
+
+  /** someone pays to see the rabbit: their fee waits on the table for the next pot. Returns what was paid. */
+  payRabbit(seat, amount) {
+    const amt = Math.max(0, Math.min(amount, this.stacks[seat]));
+    this.stacks[seat] -= amt; this.dead += amt; this.deadFrom[seat] = (this.deadFrom[seat] ?? 0) + amt;
+    return amt;
+  }
+  /** give rabbit money back to whoever paid it (leaving before the next hand) */
+  refundDead() { for (const [s, a] of Object.entries(this.deadFrom)) this.stacks[s] += a; this.dead = 0; this.deadFrom = {}; }
 
   setBlinds(sb, bb, ante = 0) { this.sb = sb; this.bb = bb; this.ante = ante; }
 
@@ -72,8 +83,10 @@ export class Table {
     const sbSeat = live.length === 2 ? this.button : this.nextSeat(this.button, s => !this.folded.has(s));
     const bbSeat = this.nextSeat(sbSeat, s => !this.folded.has(s));
     this.sbSeat = sbSeat; this.bbSeat = bbSeat;
+    this.rabbit = null;
     this.emit({ type: 'hand_start', hand: hid, button: this.button, sbSeat, bbSeat, sb: this.sb, bb: this.bb, ante: this.ante,
-      stacks: startStacks.slice(), names: { ...this.names } });
+      stacks: startStacks.slice(), names: { ...this.names }, dead: this.dead });
+    this.deadFrom = {};
     for (const s of live) { this.hole[s] = deck.deal(2); this.players[s].newHand?.(hid, s, this.hole[s]); }
     if (this.ante > 0) for (const s of live) this.post(s, this.ante, 'ante', false);
     this.post(sbSeat, this.sb, 'sb', true);
@@ -102,6 +115,12 @@ export class Table {
         for (const x of this.inHand()) { this.revealed.add(x); this.emit({ type: 'reveal', hand: hid, street, seat: x, cards: this.hole[x].slice() }); }
       }
     }
+    // the cards that WOULD have come (same deck, same burns): shown only if someone pays to rabbit hunt
+    if (this.board.length < 5) {
+      const r = []; let have = this.board.length;
+      while (have < 5) { deck.deal(1); const k = have === 0 ? 3 : 1; r.push(...deck.deal(k)); have += k; }
+      this.rabbit = r;
+    }
     const winners = yield* this.settle(lastRaiser);
     this.applySevenDeuce(winners);
     const net = {}; for (let i = 0; i < this.n; i++) net[i] = this.stacks[i] - startStacks[i];
@@ -113,7 +132,7 @@ export class Table {
     return hid;
   }
 
-  pot() { return this.contrib.reduce((a, b) => a + b, 0); }
+  pot() { return this.contrib.reduce((a, b) => a + b, 0) + (this.dead || 0); }
 
   post(seat, amt, kind, toStreet) {
     amt = Math.min(amt, this.stacks[seat]);
@@ -192,7 +211,7 @@ export class Table {
     const won = {};
     if (alive.length === 1) {
       const w = alive[0], pot = this.pot();
-      this.stacks[w] += pot; won[w] = pot;
+      this.stacks[w] += pot; won[w] = pot; this.dead = 0;
       this.emit({ type: 'win', hand: hid, seat: w, amount: pot, put: this.contrib[w], uncontested: true });
       const v = this.view(w);
       if (yield* this.askShow(w, v, 'won_uncontested')) this.emit({ type: 'show', hand: hid, seat: w, cards: this.hole[w].slice(), voluntary: true });
@@ -210,7 +229,7 @@ export class Table {
     }
     const levels = [...new Set(this.contrib.filter(x => x > 0))].sort((a, b) => a - b);
     const returned = {};
-    let prev = 0;
+    let prev = 0, deadLeft = this.dead || 0; this.dead = 0;
     for (const lvl of levels) {
       let pot = 0; for (let i = 0; i < this.n; i++) pot += Math.min(this.contrib[i], lvl) - Math.min(this.contrib[i], prev);
       let eligible = alive.filter(s => this.contrib[s] >= lvl);
@@ -220,11 +239,13 @@ export class Table {
       // chips nobody else matched (a bigger stack's all-in excess) just go back: that's not winning anything
       const contributors = this.contrib.filter(c => c >= lvl).length;
       if (contributors === 1 && eligible.length === 1) { returned[eligible[0]] = (returned[eligible[0]] ?? 0) + pot; continue; }
+      pot += deadLeft; deadLeft = 0;   // last hand's rabbit money rides with the main pot
       const top = Math.max(...eligible.map(s => scores[s]));
       const ws = eligible.filter(s => scores[s] === top);
       const share = Math.floor(pot / ws.length); let rem = pot - share * ws.length;
       for (const w of ws) { const a = share + (rem-- > 0 ? 1 : 0); won[w] = (won[w] ?? 0) + a; }
     }
+    if (deadLeft > 0) { const top = Math.max(...alive.map(s => scores[s])); const w = alive.find(s => scores[s] === top); won[w] = (won[w] ?? 0) + deadLeft; }
     for (const [w, amt] of Object.entries(returned)) { this.stacks[w] += amt; this.emit({ type: 'return', hand: hid, seat: +w, amount: amt }); }
     for (const [w, amt] of Object.entries(won)) {
       this.stacks[w] += amt;

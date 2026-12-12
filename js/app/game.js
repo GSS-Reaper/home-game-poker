@@ -43,7 +43,7 @@ export const money = c => {
 };
 export const chipsFmt = c => Math.round(c).toLocaleString('en-US');
 
-export const DEFAULT_SETTINGS = { sevenDeuce: true, risingBlinds: true, difficulty: .3, testing: true, speed: 1, humanName: 'You', autoDeal: false, showDealer: false, sound: true, talk: 'quiet', coach: true };
+export const DEFAULT_SETTINGS = { sevenDeuce: true, risingBlinds: true, difficulty: .3, testing: true, speed: 1, humanName: 'You', autoDeal: false, showDealer: false, sound: true, talk: 'quiet', coach: true, rabbit: 'bb' };
 
 export class Game {
   constructor() {
@@ -221,7 +221,7 @@ export class Sitting {
     }
     if (snap) stacks = snap.stacks.slice();
     this.table = new Table(players, { sb, bb, stacks, rng: new RNG(game.rng.int(2 ** 31)),
-      sevenDeuce: { on: S.sevenDeuce, bbs: SEVEN_DEUCE_BBS }, firstHandId: game.s.career.hands });
+      sevenDeuce: { on: S.sevenDeuce, bbs: SEVEN_DEUCE_BBS }, firstHandId: game.s.career.hands, dead: snap?.dead ?? 0, deadFrom: snap?.deadFrom ?? {} });
     this.table.listeners.push(ev => { if (ev.type === 'hand_start') this.director.newHand(ev.hand); });
     this.handsHere = snap ? snap.handsHere : 0;
     if (snap) { this.table.button = snap.button; if (snap.sb) this.table.setBlinds(snap.sb, snap.bb, 0); }
@@ -242,7 +242,7 @@ export class Sitting {
     if (!this.game.s.current) return;
     this.game.s.current.snap = { mode: this.mode, stakeId: this.stake?.id ?? null, level: this.level?.level ?? null, names: this.aps.map(a => a.name),
       stacks: t.stacks.slice(), button: t.button, sb: t.sb, bb: t.bb, blindLevel: this.blindLevel ?? 0, finishOrder: (this.finishOrder || []).slice(),
-      handsHere: this.handsHere, buyIns: this.buyIns ?? 0, venueId: this.venueId, seen: [...(this.seen ?? [])], empty: { ...(this.empty ?? {}) }, at: Date.now() };
+      handsHere: this.handsHere, buyIns: this.buyIns ?? 0, venueId: this.venueId, seen: [...(this.seen ?? [])], empty: { ...(this.empty ?? {}) }, dead: t.dead ?? 0, deadFrom: { ...(t.deadFrom ?? {}) }, at: Date.now() };
   }
   get humanSeat() { return 0; }
   get humanStack() { return this.table.stacks[0]; }
@@ -349,6 +349,7 @@ export class Sitting {
   /** leave the table: settle money, close the session for everyone */
   finish() {
     const g = this.game, t = this.table;
+    if (t.dead) t.refundDead();   // rabbit money nobody got to win yet goes back to whoever paid it
     let result = {};
     if (this.mode === 'cash') {
       const cashOut = t.stacks[0];

@@ -13,6 +13,7 @@ import { CoachTracker, reviewHand, tallyReview, sessionPatterns, cardTxt, isRout
 import { tablePatterns } from './opponents.js';
 import { YouModel } from './coachmodel.js';
 import { makeCoachUI } from './coachui.js';
+import { rabbitOutcome, rabbitFee, apWantsRabbit, rabbitLine, rabbitBystander } from './rabbit.js';
 
 const $ = id => document.getElementById(id);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -62,7 +63,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 window.addEventListener('pagehide', () => checkpoint());
 setInterval(() => { if (typeof sit !== 'undefined' && sit && ui?.busy) checkpoint(); }, 4000);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const VERSION = 'v2.25.3';
+const VERSION = 'v2.26.0';
 const READ_LABEL = { bluffs_big: 'bluff with big bets', always_stabs: 'bet whenever checked to', folds_to_pressure: 'fold under pressure', calls_everything: 'call everything', raise_means_monster: 'only raise with monsters', big_means_strong: 'bet big when strong', snap_is_weak: 'act fast when weak', tight_player: 'only play premium hands' };
 
 const game = new Game();
@@ -132,7 +133,7 @@ function renderLobby() {
   // settings
   $('set-difficulty').value = S.difficulty; $('difficulty-label').textContent = difficultyName(S.difficulty);
   $('set-seven').checked = S.sevenDeuce; $('set-blinds').checked = S.risingBlinds; $('set-testing').checked = S.testing;
-  $('set-autodeal').checked = S.autoDeal; $('set-large').checked = !!S.largeText; document.body.classList.toggle('large', !!S.largeText); $('set-dealer').checked = !!S.showDealer; $('set-sound').checked = S.sound !== false; $('set-haptics').checked = S.haptics === true; $('set-coach').checked = !!S.coach; $('set-talk').value = S.talk ?? 'quiet'; $('set-speed').value = S.speed; $('set-name').value = S.humanName;
+  $('set-autodeal').checked = S.autoDeal; $('set-large').checked = !!S.largeText; document.body.classList.toggle('large', !!S.largeText); $('set-dealer').checked = !!S.showDealer; $('set-sound').checked = S.sound !== false; $('set-haptics').checked = S.haptics === true; $('set-coach').checked = !!S.coach; $('set-talk').value = S.talk ?? 'quiet'; $('set-rabbit').value = S.rabbit ?? 'bb'; $('set-speed').value = S.speed; $('set-name').value = S.humanName;
   const c = game.s.career;
   $('career').innerHTML = `Hands played: ${c.hands.toLocaleString()}<br>Net result: ${money(c.net)}<br>Tournaments: ${c.tourneys} (cashed ${c.cashes}, won ${c.wins})<br>Stakes from ${BACKER.name}: ${game.backer.stakes}${game.backer.owed ? ` (still owe ${money(game.backer.owed)})` : ''}<br>Players you know: ${game.s.roster.filter(r => r.relations?.[S.humanName]).length}`;
   log.count().then(n => { $('log-count').textContent = `${n} entries`; });
@@ -228,7 +229,9 @@ function bindLobby() {
   document.querySelectorAll('#pre-row .pre').forEach(b => b.onclick = () => { ui.pre = ui.pre === b.dataset.pre ? null : b.dataset.pre; updatePre(); });
   $('set-talk').onchange = e => { S.talk = e.target.value; if (sit) sit.director.level = S.talk; game.save(); };
   $('set-coach').onchange = e => { S.coach = e.target.checked; game.save(); };
+  $('set-rabbit').onchange = e => { S.rabbit = e.target.value; game.save(); updateRabbitBtn(); };
   $('btn-coach').onclick = () => showCoach();
+  $('btn-rabbit').onclick = () => rabbitYou();
   $('btn-coach-log').onclick = () => { closeSheets(); showCoach(); };
   $('set-haptics').onchange = e => { S.haptics = e.target.checked; setHaptics(S.haptics); game.save(); };
   $('last-recap').onclick = () => showRecap(game.s.lastRecap);
@@ -539,9 +542,12 @@ async function animate(ev) {
       ui.explained = false; ui.runout = false; $('board').classList.remove('suspense'); ui.potBase = 0; $('board').innerHTML = ''; $('pot-amt').textContent = fmt(0); $('table-msg').textContent = ''; $('table-msg').classList.remove('why', 'light'); document.querySelectorAll('.cardf.dim, .cardf.used').forEach(c => c.classList.remove('dim', 'used'));
       for (let s = 0; s < t.n; s++) { setStatus(s, ''); setBet(s, 0); seatEl(s).classList.remove('folded', 'winner-glow'); seatCards(s, null); }
       $('fx').innerHTML = '';
+      ui.rabbit = null; ui.rabbitCool = (ui.rabbitCool ?? 9) + 1;
+      if (ev.dead > 0) { ui.potBase = ev.dead; $('pot-amt').textContent = fmt(ev.dead); }
       updateStacks(ev.stacks);
       setDealerButton(ev.button);
       addLog(`<div class="hand-head" data-hand="${ev.hand}">Hand #${ev.hand} · blinds ${fmt(ev.sb)}/${fmt(ev.bb)} <span class="muted small">— tap for summary</span></div>`);
+      if (ev.dead > 0) addLog(`<span class="muted small">🐇 ${fmt(ev.dead)} of rabbit money is already in this pot</span>`);
       await sleep(150);
       for (let s = 1; s < t.n; s++) if (ev.stacks[s] > 0) { seatCards(s, [null, null], false); if (!ui.fast) { sfx.card(); await sleep(45); } }
       if (ev.stacks[0] > 0) { $('you-cards').innerHTML = t.hole[0].map(c => cardHTML(c, 'deal')).join(''); addLog(`<span class="me">You get ${cardsTxt(t.hole[0])}</span>`); }
@@ -653,6 +659,7 @@ async function animate(ev) {
     case 'hand_end':
       if (ui.cur) { ui.cur.holes = Object.fromEntries(Object.entries(sit.table.hole || {}).map(([k, v]) => [k, v.slice()])); ui.cur.board = sit.table.board.slice(); ui.cur.end = ev.stacks.slice(); ui.hands.push(ui.cur); try { ui.session.add(ui.cur, ui.cur.events); } catch (e) { console.warn('recap', e); } try { ui.coach.add(ui.cur); ui.lastCoachHand = ui.cur; const r = ui.cur.you ? reviewHand(ui.cur, ui.coach) : null; ui.cur.review = r; if (r) tallyReview(ui.coach, r); ui.handCount = (ui.handCount ?? 0) + 1; coachModel.addHand(ui.cur, r, { handNo: ui.handCount, think: ui.cur.think ?? [] }); if (coachModel.d.tiltPlan && coachModel.justLostBig()) setTimeout(() => toast(`Big pot gone. Your plan: next 3 hands, strong hands only.`), 900); } catch (e) { console.warn('coach', e); } if (ui.hands.length > 40) ui.hands.shift(); ui.cur = null; }
       ui.handOver = true; ui.fast = false; $('ffwd').classList.add('hidden');
+      if (sit.table.rabbit?.length) ui.rabbit = { hand: ev.hand, cards: sit.table.rabbit.slice(), board: ev.board.slice(), holes: Object.fromEntries(Object.entries(sit.table.hole || {}).map(([k, v]) => [k, v.slice()])), folded: new Set(ui.folded), taken: false, record: ui.hands[ui.hands.length - 1] };
       updateStacks(ev.stacks);
       break;
     case 'chat':
@@ -675,6 +682,7 @@ async function handFinished(hid) {
   { const t1 = performance.now(); diag.phase = 'after-hand learning + save'; sit.afterHand({ startStacks: ui.startStacks }); diag.slow('after-hand learning + save', t1); diag.phase = 'between hands'; }
   setBlindsLabel();
   showBetween(true);
+  await maybeApRabbit();
   if (game.settings.autoDeal && !ui.leaveAfter) { await sleep(2200 * spd()); if (!ui.busy && !$('between').classList.contains('hidden')) nextHand(); }
 }
 
@@ -704,10 +712,73 @@ function usePre(view) {
   setTimeout(() => { if (curView === view) { toast(`${label} (set in advance)`); act(kind, to); } }, 300);
   return true;
 }
+// ======================================================================= rabbit hunting
+function rabbitCost() { return rabbitFee(game.settings.rabbit, sit.table.bb); }
+function updateRabbitBtn() {
+  const b = $('btn-rabbit'); if (!b) return;
+  const fee = sit ? rabbitCost() : 0;
+  const ok = !!(sit && ui.rabbit && !ui.rabbit.taken && game.settings.rabbit !== 'off' && !ui.leaveAfter && sit.table.stacks[0] >= Math.max(fee * 2, 1));
+  b.classList.toggle('hidden', !ok);
+  if (ok) b.innerHTML = fee ? `🐇 Rabbit<small>${fmt(fee)}</small>` : '🐇 Rabbit';
+}
+/** turn the cards that would have come face up on the board */
+async function showRabbit() {
+  const r = ui.rabbit; r.taken = true; updateRabbitBtn();
+  const board = $('board');
+  for (let i = 0; i < r.cards.length; i++) {
+    board.insertAdjacentHTML('beforeend', cardHTML(r.cards[i], 'rabbit' + (i === 0 ? ' rabbit-first' : '')));
+    sfx.card(); await sleep(260 * Math.max(.6, spd()));
+  }
+  addLog(`<span class="muted small">🐇 Would have come: ${cardsTxt(r.cards)}</span>`);
+  if (r.record) r.record.rabbit = r.cards.slice();
+}
+function rabbitMsgForYou(r) {
+  const full = [...r.board, ...r.cards], mine = r.holes[0];
+  if (!mine) return 'The cards that would have come';
+  const o = rabbitOutcome(mine, r.board, full);
+  if (r.folded.has(0)) return o.kind === 'hit' ? `You'd have made ${o.text}` : o.kind === 'pair' ? `You'd have ended with ${o.text}` : `Wouldn't have helped you: ${o.text}`;
+  return `If it had played out, you'd have had ${o.text}`;
+}
+async function rabbitYou() {
+  if (!ui.rabbit || ui.rabbit.taken || ui.busy) return;
+  const fee = rabbitCost();
+  if (fee) { sit.table.payRabbit(0, fee); updateStack(0, sit.table.stacks[0]); addLog(`You pay ${fmt(fee)} to rabbit hunt <span class="muted small">(it goes into the next pot)</span>`); }
+  sit.snapshot(); game.save();
+  await showRabbit();
+  $('table-msg').textContent = rabbitMsgForYou(ui.rabbit) + (fee ? ` · your ${fmt(fee)} goes in the next pot` : '');
+  $('table-msg').classList.add('why', 'light');
+  const by = rabbitBystander(sit.aps, 0); if (by?.text) setTimeout(() => bubble(by.seat, by.text), 700);
+}
+async function maybeApRabbit() {
+  const r = ui.rabbit;
+  if (!r || r.taken || !r.record || game.settings.rabbit === 'off' || ui.leaveAfter) return;
+  const fee = rabbitCost();
+  const pick = apWantsRabbit({ hand: r.record, aps: sit.aps, stacks: sit.table.stacks, bb: sit.table.bb, fee, cooldown: ui.rabbitCool ?? 9 });
+  if (!pick) return;
+  await sleep(900 * spd());
+  if (ui.busy || ui.rabbit !== r || r.taken) return;
+  ui.rabbitCool = 0;
+  const nm = name(pick.seat);
+  bubble(pick.seat, rabbitLine('ask', pick.ap) ?? 'Rabbit.');
+  if (fee) { sit.table.payRabbit(pick.seat, fee); updateStack(pick.seat, sit.table.stacks[pick.seat]); }
+  addLog(`${esc(nm)} ${fee ? `pays ${fmt(fee)} to rabbit hunt <span class="muted small">(it goes into the next pot)</span>` : 'asks to rabbit hunt'}`);
+  sit.snapshot(); game.save();
+  await sleep(700 * spd());
+  if (ui.busy || ui.rabbit !== r) return;
+  await showRabbit();
+  const o = rabbitOutcome(r.holes[pick.seat] ?? [], r.board, [...r.board, ...r.cards]);
+  const line = rabbitLine(o.kind, pick.ap);
+  $('table-msg').textContent = `🐇 ${nm} wanted to see what was coming` + (r.holes[0] ? ` · ${rabbitMsgForYou(r)}` : '');
+  $('table-msg').classList.add('why', 'light');
+  await sleep(500 * spd());
+  if (line) { bubble(pick.seat, line); addLog(`<span class="chat">${esc(nm)}: “${esc(line)}”</span>`); }
+  if (Math.random() < .5) { const by = rabbitBystander(sit.aps, pick.seat); if (by?.text) setTimeout(() => bubble(by.seat, by.text), 1400); }
+  await sleep(1800 * spd());
+}
 function hideControls() { $('pre-row')?.classList.add('hidden'); $('quick').classList.add('hidden'); $('action-row').classList.add('hidden'); $('bet-panel').classList.add('hidden'); $('showmuck').classList.add('hidden'); }
 function showBetween(on) {
   $('between').classList.toggle('hidden', !on);
-  if (on) { hideControls(); $('btn-deal').textContent = ui.leaveAfter ? 'Leave table' : 'Deal next hand'; const canCoach = !!(game.settings.coach && ui.lastCoachHand?.review?.steps?.length); $('btn-coach').classList.toggle('hidden', !canCoach);
+  if (on) { hideControls(); $('btn-deal').textContent = ui.leaveAfter ? 'Leave table' : 'Deal next hand'; const canCoach = !!(game.settings.coach && ui.lastCoachHand?.review?.steps?.length); $('btn-coach').classList.toggle('hidden', !canCoach); updateRabbitBtn();
     if (canCoach && !game.s.coachHinted) { game.s.coachHinted = true; game.save(); toast('New: tap 🎓 Coach to see how you played that hand'); }
     attachHaptics(); }
 }
@@ -1069,7 +1140,7 @@ function modal(html, actions) {
   $('modal-card').onclick = e => { const b = e.target.closest('[data-act]'); if (!b) return; $('modal').classList.add('hidden'); actions[b.dataset.act]?.(); };
 }
 let toastTimer;
-function toast(text) { const t = $('toast'); t.textContent = text; t.classList.remove('hidden'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.add('hidden'), 2600); }
+function toast(text) { const t = $('toast'); t.textContent = text; t.classList.toggle('at-table', !$('table-screen').classList.contains('hidden')); t.classList.remove('hidden'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.add('hidden'), 2600); }
 
 // ======================================================================= the coach's screens
 function buildCoachUI() {

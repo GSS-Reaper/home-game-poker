@@ -70,6 +70,8 @@
       <label class="toggle"><span>Sounds<small>Cards, chips and a soft chime when it's your turn</small></span><input type="checkbox" id="set-sound"></label>
       <label class="toggle"><span>Table talk<small>Quiet: players only speak when they have something real to say</small></span>
         <select id="set-talk"><option value="off">Off</option><option value="quiet">Quiet</option><option value="normal">Normal</option><option value="chatty">Chatty</option></select></label>
+      <label class="toggle"><span>Rabbit hunting<small>When a hand ends early, pay to see the cards that would have come. The fee goes into the next pot. Other players do it too.</small></span>
+        <select id="set-rabbit"><option value="bb">Costs 1 big blind</option><option value="free">Free</option><option value="off">Off</option></select></label>
       <label class="toggle"><span>Coach button at the table<small>After each hand, a Coach button reviews your decisions. The coach keeps learning your game either way (see the Coach tab).</small></span><input type="checkbox" id="set-coach"></label>
       <label class="toggle"><span>Haptics<small>A light tick on your iPhone when you tap Fold, Call, Raise or Deal</small></span><input type="checkbox" id="set-haptics"></label>
       <label class="toggle"><span>Larger text<small>Bigger names, amounts and log text</small></span><input type="checkbox" id="set-large"></label>
@@ -153,6 +155,7 @@
         </div>
         <div class="between hidden" id="between">
           <button class="btn coach-btn hidden" id="btn-coach">🎓 Coach</button>
+          <button class="btn coach-btn rabbit-btn hidden" id="btn-rabbit">🐇 Rabbit</button>
           <button class="btn primary wide" id="btn-deal">Deal next hand</button>
         </div>
         <div class="between hidden" id="showmuck">
