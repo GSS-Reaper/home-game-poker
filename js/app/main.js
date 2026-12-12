@@ -62,7 +62,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 window.addEventListener('pagehide', () => checkpoint());
 setInterval(() => { if (typeof sit !== 'undefined' && sit && ui?.busy) checkpoint(); }, 4000);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const VERSION = 'v2.25.2';
+const VERSION = 'v2.25.3';
 const READ_LABEL = { bluffs_big: 'bluff with big bets', always_stabs: 'bet whenever checked to', folds_to_pressure: 'fold under pressure', calls_everything: 'call everything', raise_means_monster: 'only raise with monsters', big_means_strong: 'bet big when strong', snap_is_weak: 'act fast when weak', tight_player: 'only play premium hands' };
 
 const game = new Game();
@@ -627,11 +627,15 @@ async function animate(ev) {
     case 'win': {
       await collectBets();
       $('pot-amt').textContent = fmt(t.pot());
-      setStatus(ev.seat, `Wins ${fmt(ev.amount)}`, 'win'); seatEl(ev.seat).classList.add('winner-glow'); $('front-' + ev.seat)?.classList.add('winner'); if (ev.seat === 0) $('you-label').classList.add('winner');
+      // the pot includes the winner's own chips: say how much of it is new money
+      const gain = ev.put != null ? ev.amount - ev.put : null;
+      setStatus(ev.seat, `Wins ${fmt(ev.amount)}`, 'win');
+      if (gain != null && gain > 0 && ev.put > 0) { const st = seatEl(ev.seat)?.querySelector('.status'); if (st) st.insertAdjacentHTML('beforeend', `<small>${ev.seat === 0 ? 'you put in' : 'put in'} ${fmt(ev.put)} · +${fmt(gain)}</small>`); } seatEl(ev.seat).classList.add('winner-glow'); $('front-' + ev.seat)?.classList.add('winner'); if (ev.seat === 0) $('you-label').classList.add('winner');
       ui.cur?.wins.push({ seat: ev.seat, amount: ev.amount, cat: ev.category });
       if (!ev.uncontested && ev.cards && !ui.explained) { ui.explained = true; try { explainWin(ev); } catch (e) { console.warn('explain', e); } }
       sfx.win(); await pushPot(ev.seat, ev.amount);
-      addLog(`<b>${ev.seat === 0 ? 'You win' : esc(name(ev.seat)) + ' wins'} ${fmt(ev.amount)}</b>${ev.category ? ' with ' + ev.category : ''}`);
+      const gainTxt = gain == null || !ev.put ? '' : gain > 0 ? ` (${fmt(ev.put)} of it ${ev.seat === 0 ? 'was yours' : 'was their own'}, so ${fmt(gain)} more than ${ev.seat === 0 ? 'you' : 'they'} put in)` : ` (${ev.seat === 0 ? 'you' : 'they'} had put in ${fmt(ev.put)})`;
+      addLog(`<b>${ev.seat === 0 ? 'You win' : esc(name(ev.seat)) + ' wins'} ${fmt(ev.amount)}</b>${ev.category ? ' with ' + ev.category : ''}<span class="muted small">${gainTxt}</span>`);
       break;
     }
     case 'return':

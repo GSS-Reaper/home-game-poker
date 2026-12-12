@@ -193,7 +193,7 @@ export class Table {
     if (alive.length === 1) {
       const w = alive[0], pot = this.pot();
       this.stacks[w] += pot; won[w] = pot;
-      this.emit({ type: 'win', hand: hid, seat: w, amount: pot, uncontested: true });
+      this.emit({ type: 'win', hand: hid, seat: w, amount: pot, put: this.contrib[w], uncontested: true });
       const v = this.view(w);
       if (yield* this.askShow(w, v, 'won_uncontested')) this.emit({ type: 'show', hand: hid, seat: w, cards: this.hole[w].slice(), voluntary: true });
       return won;
@@ -228,7 +228,7 @@ export class Table {
     for (const [w, amt] of Object.entries(returned)) { this.stacks[w] += amt; this.emit({ type: 'return', hand: hid, seat: +w, amount: amt }); }
     for (const [w, amt] of Object.entries(won)) {
       this.stacks[w] += amt;
-      this.emit({ type: 'win', hand: hid, seat: +w, amount: amt, uncontested: false, category: CATEGORY[category(scores[w])], cards: this.hole[w].slice() });
+      this.emit({ type: 'win', hand: hid, seat: +w, amount: amt, put: this.contrib[w] - (returned[w] ?? 0), uncontested: false, category: CATEGORY[category(scores[w])], cards: this.hole[w].slice() });
     }
     return won;
   }

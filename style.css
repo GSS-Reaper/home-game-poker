@@ -539,3 +539,8 @@ html { background: #0d0b0a; }
 .ai-err { color: #e6a15c; }
 .cz-seg.on .muted { color: #1b1406b0; }
 .co-opp { border-left-color: #5fb3a8; } .co-opp.off { border-left-color: #d9a441; }
+/* winner's pill: the pot on top, and underneath how much of it was their own money and how much is new */
+.seat .status.win small { display: block; font-size: 9.5px; font-weight: 600; color: #e9dcc0; opacity: .85; text-align: center; margin-top: 1px; }
+.seat .status.win { text-align: center; line-height: 1.15; top: -22px; }
+.seat.winner-glow { z-index: 10; }
+.seat.edge-left .status { left: -6px; transform: none; } .seat.edge-right .status { right: -6px; left: auto; transform: none; }

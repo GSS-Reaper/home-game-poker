@@ -123,7 +123,7 @@ export function replaySteps(h, fmt) {
       shown[e.seat] = e.cards;
       steps.push({ cap: `${nm(e.seat)} ${e.seat === 0 ? 'show' : 'shows'} ${cardsTxt(e.cards)}${e.category ? ' — ' + e.category : ''}.`, board, pot, act: { ...act }, shown: { ...shown }, focus: e.seat });
     } else if (e.type === 'win') {
-      steps.push({ cap: `${nm(e.seat)} ${e.seat === 0 ? 'win' : 'wins'} ${fmt(e.amount)}${e.category ? ' with ' + e.category : ''}.`, board, pot, act: { ...act }, shown: { ...shown }, winner: e.seat, final: true });
+      steps.push({ cap: `${nm(e.seat)} ${e.seat === 0 ? 'win' : 'wins'} ${fmt(e.amount)}${e.put > 0 && e.amount > e.put ? ` (${fmt(e.amount - e.put)} more than ${e.seat === 0 ? 'you' : 'they'} put in)` : ''}${e.category ? ' with ' + e.category : ''}.`, board, pot, act: { ...act }, shown: { ...shown }, winner: e.seat, final: true });
     }
   }
   return { steps, seats: [...involved].sort((a, b) => (a === 0 ? -1 : b === 0 ? 1 : a - b)) };
