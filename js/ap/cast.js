@@ -49,7 +49,7 @@ const ARCH_SIGNATURES = {
 const TIMING_HABITS = ['snap_check_weak', 'tank_then_strong', 'snap_bet_bluff', 'quick_call_draw', 'even'];
 
 // Hand-authored regulars. More characters are generated procedurally (rotation).
-const AUTHORED = [
+export const AUTHORED = [
   { name: 'Dot', arch: 'omc', skill: .5, voice: 'warm', bio: 'Retired schoolteacher. Patient, notices everything, hums when she likes her hand.', look: { age: 70, sex: 'f', hair: 'bun', hairColor: '#d8d4cc', skin: 2, glasses: true, shirt: '#7a5c8f' }, traits: { volatility: .2, closure: .3, credulity: .5, chattiness: .45 }, drinker: false },
   { name: 'Gus', arch: 'lagfish', skill: .3, voice: 'gruff', bio: 'Construction foreman. Loud, proud, will not be pushed around.', look: { age: 48, sex: 'm', hair: 'short', hairColor: '#3b2a1e', skin: 1, beard: true, shirt: '#b5523b' }, traits: { volatility: .8, ego: .9, lossSensitivity: .85, chattiness: .75 }, drinker: true },
   { name: 'Priya', arch: 'thinker', skill: .9, voice: 'nerdy', bio: 'Data engineer. Counts outs, thinks a level deeper, gives very little away.', look: { age: 31, sex: 'f', hair: 'long', hairColor: '#1c1412', skin: 4, glasses: true, shirt: '#2f5d7c' }, traits: { volatility: .25, closure: .2, chattiness: .3 }, drinker: false },
@@ -94,12 +94,12 @@ export const EXTRAS = [
 const NEW_NAMES = { f: EXTRAS.filter(e => e.look.sex === 'f').map(e => e.name), m: EXTRAS.filter(e => e.look.sex === 'm').map(e => e.name) };
 const VOICES = ['warm', 'gruff', 'nerdy', 'friendly', 'nervous', 'showman', 'quiet', 'cocky', 'oldtimer', 'cool'];
 const BIO_BITS = {
-  station: ['Loves to see a flop.', 'Will call "just to keep you honest."', 'Never met a pair he could fold.'],
+  station: ['Loves to see a flop.', 'Will call "just to keep you honest."', 'Has never met a pair worth folding.'],
   weekend: ['Weekend player, big swings.', 'Bets big when it\'s good.', 'Plays for the stories.'],
   lagfish: ['Raises first, asks later.', 'Loves pressure.', 'Learned from TV poker.'],
   weaktight: ['Careful with every chip.', 'Folds to pressure.', 'New-ish to the game.'],
   omc: ['Plays only premiums.', 'Has seen it all.', 'A raise means a monster.'],
-  grinder: ['Plays the casino most weeks.', 'Solid and patient.', 'Tracks his results.'],
+  grinder: ['Plays the casino most weeks.', 'Solid and patient.', 'Keeps track of every session.'],
   thinker: ['Thinks a level deeper.', 'Studies the game.', 'Very hard to read.'],
   gambler: ['Here to gamble.', 'Loves big pots.', 'Money is for spending.'],
   social: ['Here for the company.', 'Talks through every hand.', 'Curious calls.'],
