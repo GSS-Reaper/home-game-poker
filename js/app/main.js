@@ -63,7 +63,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 window.addEventListener('pagehide', () => checkpoint());
 setInterval(() => { if (typeof sit !== 'undefined' && sit && ui?.busy) checkpoint(); }, 4000);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const VERSION = 'v2.26.1';
+const VERSION = 'v2.26.2';
 const READ_LABEL = { bluffs_big: 'bluff with big bets', always_stabs: 'bet whenever checked to', folds_to_pressure: 'fold under pressure', calls_everything: 'call everything', raise_means_monster: 'only raise with monsters', big_means_strong: 'bet big when strong', snap_is_weak: 'act fast when weak', tight_player: 'only play premium hands' };
 
 const game = new Game();
@@ -269,7 +269,8 @@ function confirmTourney(level) {
 const SEAT_POS = [[50, 90], [10, 68], [10, 36], [27, 14], [73, 14], [90, 52]];   // % of the felt area
 const CENTER = [50, 47];
 // shown cards go where that player's face-down cards were, right beside them (pixel offsets from the seat)
-const FRONT_OFF = [[0, 0], [39, -13], [39, -13], [-46, -5], [48, -5], [-59, -48]];
+// beside each portrait, never over it, and clear of the "Wins" label above the portrait
+const FRONT_OFF = [[0, 0], [62, 22], [62, 22], [-60, -4], [60, -4], [-60, 100]];
 const BET_POS = [[52, 75], [40, 66], [34, 35], [40, 34], [57, 35], [70, 62]];   // where each player's bet sits, clear of the board   // where shown cards sit, clear of the board
 const lerp = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
 
@@ -350,7 +351,7 @@ function buildSeats() {
     </div>`;
   }).join('') + `<div class="btn-dealer" id="dbtn" style="display:none">D</div>`;
   document.querySelectorAll('.seat').forEach(el => el.onclick = () => { const s = +el.dataset.seat; if (s > 0 && !el.classList.contains('empty')) openPlayer(s); });
-  $('fx').innerHTML = '';
+  $('fx').innerHTML = ''; if ($('fronts')) $('fronts').innerHTML = '';
   updateStacks(sit.table.stacks);
 }
 function youFace() {
@@ -387,7 +388,7 @@ function cardHTML(c, extra = '') {
 function frontCards(s, cards, label = '') {
   let el = $('front-' + s);
   if (!cards) { el?.remove(); return; }
-  if (!el) { el = document.createElement('div'); el.className = 'front'; el.id = 'front-' + s; $('fx').appendChild(el); }
+  if (!el) { el = document.createElement('div'); el.className = 'front'; el.id = 'front-' + s; ($('fronts') ?? $('fx')).appendChild(el); }
   const [x, y] = SEAT_POS[s], [dx, dy] = FRONT_OFF[s];
   el.style.left = `calc(${x}% + ${dx}px)`; el.style.top = `calc(${y}% + ${dy}px)`;
   el.innerHTML = `<div class="front-cards">${cards.map(c => cardHTML(c, 'deal')).join('')}</div>${label ? `<div class="front-label">${esc(label)}</div>` : ''}`;
@@ -406,7 +407,7 @@ function seatCards(s, cards, show) {
 const STACK_COLS = ['#b3262a', '#23804a', '#1c1c1c', '#1f5fa8'];
 // each player's stack sits on the felt in front of them (bets go further in, toward the pot)
 // pixel offsets from each player's seat, so the stack stays clear of their name, their cards and the board on any phone
-const STACK_OFF = [[-47, -16], [73, 35], [73, 35], [52, -5], [-52, -5], [-5, 74]];
+const STACK_OFF = [[-47, -16], [62, 70], [62, 70], [52, -5], [-52, -5], [-5, 74]];
 function stackChips(s, v) {
   const host = $('seats'); if (!host || !STACK_OFF[s]) return;
   let el = $('stackchips-' + s);
@@ -541,7 +542,7 @@ async function animate(ev) {
       $('you-label').className = 'you-label hidden';
       ui.explained = false; ui.runout = false; $('board').classList.remove('suspense'); ui.potBase = 0; $('board').innerHTML = ''; $('pot-amt').textContent = fmt(0); $('table-msg').textContent = ''; $('table-msg').classList.remove('why', 'light'); document.querySelectorAll('.cardf.dim, .cardf.used').forEach(c => c.classList.remove('dim', 'used'));
       for (let s = 0; s < t.n; s++) { setStatus(s, ''); setBet(s, 0); seatEl(s).classList.remove('folded', 'winner-glow'); seatCards(s, null); }
-      $('fx').innerHTML = '';
+      $('fx').innerHTML = ''; if ($('fronts')) $('fronts').innerHTML = '';
       ui.rabbit = null; ui.rabbitCool = (ui.rabbitCool ?? 9) + 1;
       if (ev.dead > 0) { ui.potBase = ev.dead; $('pot-amt').textContent = fmt(ev.dead); }
       updateStacks(ev.stacks);

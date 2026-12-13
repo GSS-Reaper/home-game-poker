@@ -168,6 +168,8 @@ input[type=text], textarea { width: 100%; background: var(--panel2); border: 1px
 
 /* chips: edge-spotted casino chips, stacked */
 #fx { position: absolute; inset: 0; pointer-events: none; z-index: 4; }
+/* shown cards get their own top layer: nothing at the table (portraits, labels, speech) may cover them */
+#fronts { position: absolute; inset: 0; pointer-events: none; z-index: 12; }
 .bet { position: absolute; display: flex; align-items: center; gap: 4px; transform: translate(-50%, -50%); transition: left .45s cubic-bezier(.3,.7,.3,1), top .45s cubic-bezier(.3,.7,.3,1), opacity .3s; }
 .bet .amt { font-size: 11px; font-weight: 700; color: #fff; background: #0009; padding: 1px 6px; border-radius: 7px; font-variant-numeric: tabular-nums; }
 .chips { position: relative; width: 20px; height: 20px; }
@@ -180,7 +182,7 @@ input[type=text], textarea { width: 100%; background: var(--panel2); border: 1px
 .front { position: absolute; transform: translate(-50%, -50%); z-index: 9; display: flex; flex-direction: column; align-items: center; gap: 3px; pointer-events: none; }
 .front-cards { display: flex; gap: 3px; }
 .front .cardf { width: 31px; height: 44px; } .front .cardf .big { font-size: 19px; }
-.front-label { font-size: 10px; font-weight: 700; color: #fff; background: #000b; padding: 1px 7px; border-radius: 7px; white-space: nowrap; text-transform: capitalize; }
+.front-label { font-size: 10px; font-weight: 700; color: #fff; background: #000b; padding: 1px 6px; border-radius: 7px; text-transform: capitalize; max-width: 66px; box-sizing: border-box; text-align: center; line-height: 1.15; }   /* never wider than the cards: long names wrap */
 .front.winner .cardf { box-shadow: 0 0 0 1.5px #e3c47a, 0 3px 12px #0009; } .front.winner .front-label { background: #1c1710ee; color: #f1d48a; box-shadow: 0 0 0 1px #c9a45c99; }
 
 /* you */
@@ -286,7 +288,7 @@ body.large .controls { height: 116px; }
 
 /* larger text option */
 body.large .seat .name { font-size: 14px; } body.large .seat .stack { font-size: 13.5px; } body.large .seat .type { font-size: 11px; }
-body.large .bet .amt, body.large .front-label { font-size: 13px; } body.large .pot { font-size: 16px; } body.large .blinds { font-size: 14px; }
+body.large .bet .amt { font-size: 13px; } body.large .front-label { font-size: 11.5px; } body.large .pot { font-size: 16px; } body.large .blinds { font-size: 14px; }
 body.large .log { font-size: 15px; } body.large .bubble { font-size: 14px; max-width: 170px; } body.large .act { font-size: 17px; } body.large .act small { font-size: 14px; }
 body.large .hint, body.large .item .sub { font-size: 15px; } body.large .item .title { font-size: 18px; }
 
@@ -544,6 +546,8 @@ html { background: #0d0b0a; }
 .seat .status.win { text-align: center; line-height: 1.15; top: -22px; }
 .seat.winner-glow { z-index: 10; }
 .seat.edge-left .status { left: -6px; transform: none; } .seat.edge-right .status { right: -6px; left: auto; transform: none; }
+/* top seats: the label leans away from the side their shown cards go */
+#seat-3 .status { left: 18px; transform: none; } #seat-4 .status { left: auto; right: 18px; transform: none; }
 /* rabbit hunting: the cards that would have come sit on the board, slightly ghosted, with a rabbit on the first one */
 .between .rabbit-btn { border-color: #d8c08a66; color: #ecdcb5; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.1; }
 .between .rabbit-btn small { font-size: 10.5px; opacity: .75; font-weight: 600; }
