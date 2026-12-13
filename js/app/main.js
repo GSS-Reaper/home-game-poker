@@ -63,7 +63,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 window.addEventListener('pagehide', () => checkpoint());
 setInterval(() => { if (typeof sit !== 'undefined' && sit && ui?.busy) checkpoint(); }, 4000);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const VERSION = 'v2.26.2';
+const VERSION = 'v2.26.3';
 const READ_LABEL = { bluffs_big: 'bluff with big bets', always_stabs: 'bet whenever checked to', folds_to_pressure: 'fold under pressure', calls_everything: 'call everything', raise_means_monster: 'only raise with monsters', big_means_strong: 'bet big when strong', snap_is_weak: 'act fast when weak', tight_player: 'only play premium hands' };
 
 const game = new Game();
@@ -271,7 +271,9 @@ const CENTER = [50, 47];
 // shown cards go where that player's face-down cards were, right beside them (pixel offsets from the seat)
 // beside each portrait, never over it, and clear of the "Wins" label above the portrait
 const FRONT_OFF = [[0, 0], [62, 22], [62, 22], [-60, -4], [60, -4], [-60, 100]];
-const BET_POS = [[52, 75], [40, 66], [34, 35], [40, 34], [57, 35], [70, 62]];   // where each player's bet sits, clear of the board   // where shown cards sit, clear of the board
+// where each player's bet sits, clear of the board and of each other: the top two players' bets go straight below them,
+// a row above the upper-left player's (they used to share one row and pile up)
+const BET_POS = [[52, 75], [40, 66], [36, 36], [27, 27], [73, 27], [70, 62]];
 const lerp = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
 
 function resumeSitting(snap) {
