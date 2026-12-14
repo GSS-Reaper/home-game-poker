@@ -63,7 +63,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 window.addEventListener('pagehide', () => checkpoint());
 setInterval(() => { if (typeof sit !== 'undefined' && sit && ui?.busy) checkpoint(); }, 4000);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const VERSION = 'v2.27.0';
+const VERSION = 'v2.27.1';
 const READ_LABEL = { bluffs_big: 'bluff with big bets', always_stabs: 'bet whenever checked to', folds_to_pressure: 'fold under pressure', calls_everything: 'call everything', raise_means_monster: 'only raise with monsters', big_means_strong: 'bet big when strong', snap_is_weak: 'act fast when weak', tight_player: 'only play premium hands' };
 
 const game = new Game();
@@ -120,6 +120,7 @@ function renderLobby() {
       <div class="grow"><div class="title">${esc(VENUES[L.level - 1].name)}</div>
         <div class="sub">Buy-in ${money(L.buyIn)} · 1st ${money(L.prizes[0])} · 2nd ${money(L.prizes[1])}</div>
         <div class="sub"><span class="dots">${dots}</span> ${skillName(L.skill)}${best < 9 ? ` · best finish: ${ordinal(best)}` : ''}</div>
+        ${game.s.ladder.streak?.level === L.level && L.level < LADDER.length ? `<div class="sub">🔥 Won the last one: win again for a free seat at level ${L.level + 1}</div>` : ''}
         ${ticket ? `<div class="sub">🎟 You've won a free seat here</div>` : open && !ok ? `<div class="sub warn">Needs a ${money(game.needFor(L.buyIn))} bankroll to enter</div>` : ''}</div>
       <div class="right">${!open || !ok ? '<span class="badge">🔒</span>' : `<span class="badge">${ticket ? 'Free seat ›' : 'Play ›'}</span>`}</div></button>`;
   }).join('');
@@ -261,7 +262,7 @@ function confirmTourney(level) {
   const L = LADDER[level - 1];
   modal(`<div class="eyebrow">Level ${L.level} · ${esc(VENUES[L.level - 1].name)}</div><h2>${money(L.buyIn)} tournament</h2>
     <p>Six players, ${chipsFmt(1500)} chips each${game.settings.risingBlinds ? ', blinds rise every ' + HANDS_PER_LEVEL + ' hands' : ', blinds stay the same'}.<br>1st wins ${money(L.prizes[0])} · 2nd wins ${money(L.prizes[1])}.<br>Opponents: ${skillName(L.skill).toLowerCase()}.</p>
-    ${game.hasTicket(level) ? `<p>🎟 You won a free seat here by winning the level ${level - 1} tournament.</p><button class="btn primary" data-act="free">Use your free seat</button>` : `<button class="btn primary" data-act="go">Pay ${money(L.buyIn)} and play</button>`}<button class="btn" data-act="no">Not now</button>`,
+    ${game.hasTicket(level) ? `<p>🎟 You won a free seat here by winning the level ${level - 1} tournament twice in a row.</p><button class="btn primary" data-act="free">Use your free seat</button>` : `<button class="btn primary" data-act="go">Pay ${money(L.buyIn)} and play</button>`}<button class="btn" data-act="no">Not now</button>`,
   { go: () => startSitting('tourney', { level }), free: () => startSitting('tourney', { level, ticket: true }) });
 }
 
@@ -1083,7 +1084,7 @@ function finishTourney() {
   backToLobby();
   const unlockedNew = !r.far && r.place <= 2 && r.unlocked > lvl;
   modal(`<div class="eyebrow">${esc(r.far ? FAR_TABLE.name : VENUES[lvl - 1].name)}</div><h2>${r.place === 1 ? (r.far ? 'You beat them all. Every one of them.' : 'You won the tournament!') : `You finished ${ordinal(r.place)}`}</h2>
-    <p>${r.prize ? `Prize: ${money(r.prize)}.` : `${esc(winnerName)} won it.`}${r.backerPaid ? ` ${BACKER.name} took his half: ${money(r.backerPaid)}.` : ''} Bankroll: ${money(game.bankroll)}.${unlockedNew ? `<br><b>Level ${r.unlocked} unlocked.</b>` : ''}${r.ticket ? `<br>🎟 You also won a <b>free seat</b> in the level ${r.ticket} tournament (${esc(VENUES[r.ticket - 1].name)}).` : ''}</p>
+    <p>${r.prize ? `Prize: ${money(r.prize)}.` : `${esc(winnerName)} won it.`}${r.backerPaid ? ` ${BACKER.name} took his half: ${money(r.backerPaid)}.` : ''} Bankroll: ${money(game.bankroll)}.${unlockedNew ? `<br><b>Level ${r.unlocked} unlocked.</b>` : ''}${r.ticket ? `<br>🎟 Two wins in a row: you also won a <b>free seat</b> in the level ${r.ticket} tournament (${esc(VENUES[r.ticket - 1].name)}).` : r.streak ? `<br>🔥 Win the next level ${r.streak} tournament too and you get a free seat at level ${r.streak + 1}.` : ''}</p>
     <div class="standings">${standings.map(x => `<div class="st-row ${x.seat === 0 ? 'me' : ''}"><span class="st-place">${ordinal(x.place)}</span><span class="st-face">${x.seat ? faceHTML(x.name, x.look, 30) : youFace()}</span><span class="st-name">${esc(x.seat === 0 ? 'You' : x.name)}</span><span class="st-prize">${x.prize ? money(x.prize) : ''}</span></div>`).join('')}</div>
     ${rc ? '<button class="btn primary" data-act="recap">How the night went</button><button class="btn" data-act="ok">OK</button>' : '<button class="btn primary" data-act="ok">OK</button>'}`, { recap: () => showRecap(game.s.lastRecap) });
 }

@@ -24,7 +24,7 @@ export const CASH_STAKES = [
 // tournament ladder: buy-in in cents; difficulty = average skill of the table
 const LADDER_BUYINS = [20, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 25000, 50000, 100000];
 export const LADDER = LADDER_BUYINS.map((d, i) => ({
-  level: i + 1, buyIn: d * 100, prizes: [4, 2].map(m => d * 100 * m),   // winner 4x buy-in, runner-up 2x (the whole 6-player pool); the winner also gets a free seat one level up
+  level: i + 1, buyIn: d * 100, prizes: [4, 2].map(m => d * 100 * m),   // winner 4x buy-in, runner-up 2x (the whole 6-player pool); two wins in a row at a level earn a free seat one level up
   skill: +(.22 + i * (.64 / (LADDER_BUYINS.length - 1))).toFixed(2), venue: VENUES[i].id,
 }));
 export const BLIND_LEVELS = [[10, 20], [15, 30], [25, 50], [50, 100], [75, 150], [100, 200], [150, 300], [200, 400], [300, 600], [400, 800], [600, 1200], [1000, 2000], [1500, 3000], [2000, 4000]];
@@ -153,7 +153,7 @@ export class Game {
   /** bankroll rule: a buy-in can be at most a third of your bankroll */
   needFor(buyIn) { return buyIn * BANKROLL_MULT; }
   canEnter(buyIn) { return this.s.bankroll >= this.needFor(buyIn); }
-  /** free seats won by winning the tournament one level down (like a satellite): level -> count */
+  /** free seats won by winning two tournaments in a row one level down (like a satellite): level -> count */
   get tickets() { return (this.s.tickets ??= {}); }
   hasTicket(level) { return (this.tickets[level] ?? 0) > 0; }
   get backer() { return (this.s.backer ??= { owed: 0, stakes: 0, lent: 0, repaid: 0 }); }
@@ -378,7 +378,13 @@ export class Sitting {
       if (place <= 2 && g.s.ladder.unlocked === this.level.level) g.s.ladder.unlocked = Math.min(LADDER.length, this.level.level + 1);
       g.s.ladder.history.push({ level: this.level.level, place, prize, at: Date.now() });
       result = { place, prize, net: prize - paid, unlocked: g.s.ladder.unlocked, free: !paid };
-      if (place === 1 && !this.level.far && this.level.level < LADDER.length) { const up = this.level.level + 1; g.tickets[up] = (g.tickets[up] ?? 0) + 1; result.ticket = up; }
+      if (!this.level.far) {
+        // win streak: two 1st places in a row at the same level earn a free seat one level up (any other finish resets it)
+        const L = this.level.level, st = g.s.ladder.streak;
+        const n = place === 1 ? (st?.level === L ? st.count : 0) + 1 : 0;
+        if (n >= 2 && L < LADDER.length) { g.tickets[L + 1] = (g.tickets[L + 1] ?? 0) + 1; result.ticket = L + 1; g.s.ladder.streak = null; }
+        else { g.s.ladder.streak = n ? { level: L, count: n } : null; if (n === 1 && L < LADDER.length) result.streak = L; }
+      }
       result.backerPaid = g.repayFrom(prize, `${this.level.far ? 'The Far Table' : `Level ${this.level.level} tournament`}, ${place === 1 ? '1st' : '2nd'} place`);
       if (this.level.far) { result.far = true; if (place === 1) (g.s.secret ??= {}).farWins = (g.s.secret.farWins ?? 0) + 1; }
     }
