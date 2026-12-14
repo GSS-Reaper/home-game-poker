@@ -63,7 +63,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 window.addEventListener('pagehide', () => checkpoint());
 setInterval(() => { if (typeof sit !== 'undefined' && sit && ui?.busy) checkpoint(); }, 4000);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const VERSION = 'v2.26.3';
+const VERSION = 'v2.26.4';
 const READ_LABEL = { bluffs_big: 'bluff with big bets', always_stabs: 'bet whenever checked to', folds_to_pressure: 'fold under pressure', calls_everything: 'call everything', raise_means_monster: 'only raise with monsters', big_means_strong: 'bet big when strong', snap_is_weak: 'act fast when weak', tight_player: 'only play premium hands' };
 
 const game = new Game();
@@ -409,7 +409,7 @@ function seatCards(s, cards, show) {
 const STACK_COLS = ['#b3262a', '#23804a', '#1c1c1c', '#1f5fa8'];
 // each player's stack sits on the felt in front of them (bets go further in, toward the pot)
 // pixel offsets from each player's seat, so the stack stays clear of their name, their cards and the board on any phone
-const STACK_OFF = [[-47, -16], [62, 70], [62, 70], [52, -5], [-52, -5], [-5, 74]];
+const STACK_OFF = [[-47, -16], [62, 70], [0, 94], [52, -5], [-52, -5], [-5, 74]];
 function stackChips(s, v) {
   const host = $('seats'); if (!host || !STACK_OFF[s]) return;
   let el = $('stackchips-' + s);
