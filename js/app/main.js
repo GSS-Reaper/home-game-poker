@@ -63,7 +63,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 window.addEventListener('pagehide', () => checkpoint());
 setInterval(() => { if (typeof sit !== 'undefined' && sit && ui?.busy) checkpoint(); }, 4000);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const VERSION = 'v2.26.4';
+const VERSION = 'v2.27.0';
 const READ_LABEL = { bluffs_big: 'bluff with big bets', always_stabs: 'bet whenever checked to', folds_to_pressure: 'fold under pressure', calls_everything: 'call everything', raise_means_monster: 'only raise with monsters', big_means_strong: 'bet big when strong', snap_is_weak: 'act fast when weak', tight_player: 'only play premium hands' };
 
 const game = new Game();
@@ -112,7 +112,7 @@ function renderLobby() {
   // ladder
   const un = game.s.ladder.unlocked;
   $('ladder').innerHTML = LADDER.map(L => {
-    const open = L.level <= un, ok = open && game.canEnter(L.buyIn);
+    const open = L.level <= un, ticket = open && game.hasTicket(L.level), ok = open && (ticket || game.canEnter(L.buyIn));
     const best = game.s.ladder.history.filter(h => h.level === L.level).reduce((a, h) => Math.min(a, h.place), 9);
     const dots = Array.from({ length: 5 }, (_, i) => `<i class="${L.skill >= .22 + i * .15 ? 'on' : ''}"></i>`).join('');
     return `<button class="item ${open ? '' : 'locked'} ${L.level === un ? 'current' : ''}" data-level="${L.level}" ${ok ? '' : 'disabled'}>
@@ -120,8 +120,8 @@ function renderLobby() {
       <div class="grow"><div class="title">${esc(VENUES[L.level - 1].name)}</div>
         <div class="sub">Buy-in ${money(L.buyIn)} · 1st ${money(L.prizes[0])} · 2nd ${money(L.prizes[1])}</div>
         <div class="sub"><span class="dots">${dots}</span> ${skillName(L.skill)}${best < 9 ? ` · best finish: ${ordinal(best)}` : ''}</div>
-        ${open && !ok ? `<div class="sub warn">Needs a ${money(game.needFor(L.buyIn))} bankroll to enter</div>` : ''}</div>
-      <div class="right">${!open || !ok ? '<span class="badge">🔒</span>' : '<span class="badge">Play ›</span>'}</div></button>`;
+        ${ticket ? `<div class="sub">🎟 You've won a free seat here</div>` : open && !ok ? `<div class="sub warn">Needs a ${money(game.needFor(L.buyIn))} bankroll to enter</div>` : ''}</div>
+      <div class="right">${!open || !ok ? '<span class="badge">🔒</span>' : `<span class="badge">${ticket ? 'Free seat ›' : 'Play ›'}</span>`}</div></button>`;
   }).join('');
   if (game.s.secret?.aliens) {
     const F = game.farLevel(), wins = game.s.secret.farWins ?? 0;
@@ -261,8 +261,8 @@ function confirmTourney(level) {
   const L = LADDER[level - 1];
   modal(`<div class="eyebrow">Level ${L.level} · ${esc(VENUES[L.level - 1].name)}</div><h2>${money(L.buyIn)} tournament</h2>
     <p>Six players, ${chipsFmt(1500)} chips each${game.settings.risingBlinds ? ', blinds rise every ' + HANDS_PER_LEVEL + ' hands' : ', blinds stay the same'}.<br>1st wins ${money(L.prizes[0])} · 2nd wins ${money(L.prizes[1])}.<br>Opponents: ${skillName(L.skill).toLowerCase()}.</p>
-    <button class="btn primary" data-act="go">Pay ${money(L.buyIn)} and play</button><button class="btn" data-act="no">Not now</button>`,
-  { go: () => startSitting('tourney', { level }) });
+    ${game.hasTicket(level) ? `<p>🎟 You won a free seat here by winning the level ${level - 1} tournament.</p><button class="btn primary" data-act="free">Use your free seat</button>` : `<button class="btn primary" data-act="go">Pay ${money(L.buyIn)} and play</button>`}<button class="btn" data-act="no">Not now</button>`,
+  { go: () => startSitting('tourney', { level }), free: () => startSitting('tourney', { level, ticket: true }) });
 }
 
 // ======================================================================= table setup
@@ -480,6 +480,11 @@ function setDealerButton(btnSeat) {
 // ======================================================================= the hand loop
 function nextHand() {
   if (ui.busy) return;
+  if (ui.rabbitRun) {   // a rabbit hunt is still going: deal as soon as it's over (and someone has commented)
+    if (!ui.dealQueued) { ui.dealQueued = true; updateDealBtn(); const p = ui.rabbitRun; p.finally(() => setTimeout(() => { if (ui.dealQueued && ui.rabbitRun == null) { ui.dealQueued = false; if (sit && !ui.busy) nextHand(); } }, 0)); }
+    return;
+  }
+  ui.dealQueued = false;
   hideControls(); showBetween(false);
   // tournament / bust checks
   if (sit.mode === 'cash' && sit.humanStack <= 0) return humanBusted();
@@ -686,7 +691,7 @@ async function handFinished(hid) {
   setBlindsLabel();
   showBetween(true);
   await maybeApRabbit();
-  if (game.settings.autoDeal && !ui.leaveAfter) { await sleep(2200 * spd()); if (!ui.busy && !$('between').classList.contains('hidden')) nextHand(); }
+  if (game.settings.autoDeal && !ui.leaveAfter) { await sleep(2200 * spd()); if (ui.rabbitRun) await ui.rabbitRun; if (!ui.busy && !$('between').classList.contains('hidden')) nextHand(); }
 }
 
 // ======================================================================= your controls
@@ -727,7 +732,7 @@ function updateRabbitBtn() {
 /** turn the cards that would have come face up on the board */
 async function showRabbit() {
   const r = ui.rabbit; r.taken = true; updateRabbitBtn();
-  const board = $('board');
+  const board = $('board'); if (!board) return;
   for (let i = 0; i < r.cards.length; i++) {
     board.insertAdjacentHTML('beforeend', cardHTML(r.cards[i], 'rabbit' + (i === 0 ? ' rabbit-first' : '')));
     sfx.card(); await sleep(260 * Math.max(.6, spd()));
@@ -742,24 +747,50 @@ function rabbitMsgForYou(r) {
   if (r.folded.has(0)) return o.kind === 'hit' ? `You'd have made ${o.text}` : o.kind === 'pair' ? `You'd have ended with ${o.text}` : `Wouldn't have helped you: ${o.text}`;
   return `If it had played out, you'd have had ${o.text}`;
 }
+// A rabbit hunt is one sequence: the cards come out, then someone comments. The next hand can't be dealt
+// until it's over: tapping Deal during it just queues the deal (see nextHand).
+function rabbitLock(run) {
+  const p = (async () => { try { await run(); } catch (e) { console.warn('rabbit', e); } })();
+  ui.rabbitRun = p; updateDealBtn();
+  p.finally(() => { if (ui.rabbitRun === p) { ui.rabbitRun = null; updateDealBtn(); } });
+  return p;
+}
+function updateDealBtn() {
+  const b = $('btn-deal'); if (!b || !ui) return;
+  const wait = !!ui.rabbitRun;
+  b.classList.toggle('waiting', wait);
+  b.textContent = wait ? (ui.dealQueued ? 'Dealing after the rabbit…' : 'Rabbit hunt…') : ui.leaveAfter ? 'Leave table' : 'Deal next hand';
+}
 async function rabbitYou() {
-  if (!ui.rabbit || ui.rabbit.taken || ui.busy) return;
-  const fee = rabbitCost();
-  if (fee) { sit.table.payRabbit(0, fee); updateStack(0, sit.table.stacks[0]); addLog(`You pay ${fmt(fee)} to rabbit hunt <span class="muted small">(it goes into the next pot)</span>`); }
-  sit.snapshot(); game.save();
-  await showRabbit();
-  $('table-msg').textContent = rabbitMsgForYou(ui.rabbit) + (fee ? ` · your ${fmt(fee)} goes in the next pot` : '');
-  $('table-msg').classList.add('why', 'light');
-  const by = rabbitBystander(sit.aps, 0); if (by?.text) setTimeout(() => bubble(by.seat, by.text), 700);
+  if (!ui.rabbit || ui.rabbit.taken || ui.busy || ui.rabbitRun) return;
+  ui.rabbit.taken = true; updateRabbitBtn();
+  return rabbitLock(async () => {
+    const fee = rabbitCost();
+    if (fee) { sit.table.payRabbit(0, fee); updateStack(0, sit.table.stacks[0]); addLog(`You pay ${fmt(fee)} to rabbit hunt <span class="muted small">(it goes into the next pot)</span>`); }
+    sit.snapshot(); game.save();
+    await showRabbit();
+    const r = ui.rabbit;
+    $('table-msg').textContent = rabbitMsgForYou(r) + (fee ? ` · your ${fmt(fee)} goes in the next pot` : '');
+    $('table-msg').classList.add('why', 'light');
+    const outcome = r.holes[0] ? rabbitOutcome(r.holes[0], r.board, [...r.board, ...r.cards]).kind : null;
+    await sleep(700 * Math.max(.6, spd()));
+    const by = rabbitBystander(sit.aps, 0, Math.random, { always: true, outcome });
+    if (by?.text) { bubble(by.seat, by.text); addLog(`<span class="chat">${esc(name(by.seat))}: “${esc(by.text)}”</span>`); }
+    await sleep(1600 * Math.max(.6, spd()));   // time to read it
+  });
 }
 async function maybeApRabbit() {
   const r = ui.rabbit;
-  if (!r || r.taken || !r.record || game.settings.rabbit === 'off' || ui.leaveAfter) return;
+  if (!r || r.taken || !r.record || game.settings.rabbit === 'off' || ui.leaveAfter || ui.rabbitRun) return;
   const fee = rabbitCost();
   const pick = apWantsRabbit({ hand: r.record, aps: sit.aps, stacks: sit.table.stacks, bb: sit.table.bb, fee, cooldown: ui.rabbitCool ?? 9 });
   if (!pick) return;
+  // from here on the rabbit hunt is locked in: the next hand waits for it
+  r.taken = true; updateRabbitBtn();
+  return rabbitLock(() => apRabbit(r, pick, fee));
+}
+async function apRabbit(r, pick, fee) {
   await sleep(900 * spd());
-  if (ui.busy || ui.rabbit !== r || r.taken) return;
   ui.rabbitCool = 0;
   const nm = name(pick.seat);
   bubble(pick.seat, rabbitLine('ask', pick.ap) ?? 'Rabbit.');
@@ -767,21 +798,22 @@ async function maybeApRabbit() {
   addLog(`${esc(nm)} ${fee ? `pays ${fmt(fee)} to rabbit hunt <span class="muted small">(it goes into the next pot)</span>` : 'asks to rabbit hunt'}`);
   sit.snapshot(); game.save();
   await sleep(700 * spd());
-  if (ui.busy || ui.rabbit !== r) return;
   await showRabbit();
   const o = rabbitOutcome(r.holes[pick.seat] ?? [], r.board, [...r.board, ...r.cards]);
   const line = rabbitLine(o.kind, pick.ap);
   $('table-msg').textContent = `🐇 ${nm} wanted to see what was coming` + (r.holes[0] ? ` · ${rabbitMsgForYou(r)}` : '');
   $('table-msg').classList.add('why', 'light');
   await sleep(500 * spd());
-  if (line) { bubble(pick.seat, line); addLog(`<span class="chat">${esc(nm)}: “${esc(line)}”</span>`); }
-  if (Math.random() < .5) { const by = rabbitBystander(sit.aps, pick.seat); if (by?.text) setTimeout(() => bubble(by.seat, by.text), 1400); }
-  await sleep(1800 * spd());
+  const said = line ?? 'Huh.';   // the one who paid always reacts
+  bubble(pick.seat, said); addLog(`<span class="chat">${esc(nm)}: “${esc(said)}”</span>`);
+  await sleep(1400 * Math.max(.6, spd()));
+  if (Math.random() < .5) { const by = rabbitBystander(sit.aps, pick.seat); if (by?.text) { bubble(by.seat, by.text); addLog(`<span class="chat">${esc(name(by.seat))}: “${esc(by.text)}”</span>`); await sleep(1400 * Math.max(.6, spd())); } }
+  await sleep(400 * Math.max(.6, spd()));
 }
 function hideControls() { $('pre-row')?.classList.add('hidden'); $('quick').classList.add('hidden'); $('action-row').classList.add('hidden'); $('bet-panel').classList.add('hidden'); $('showmuck').classList.add('hidden'); }
 function showBetween(on) {
   $('between').classList.toggle('hidden', !on);
-  if (on) { hideControls(); $('btn-deal').textContent = ui.leaveAfter ? 'Leave table' : 'Deal next hand'; const canCoach = !!(game.settings.coach && ui.lastCoachHand?.review?.steps?.length); $('btn-coach').classList.toggle('hidden', !canCoach); updateRabbitBtn();
+  if (on) { hideControls(); updateDealBtn(); const canCoach = !!(game.settings.coach && ui.lastCoachHand?.review?.steps?.length); $('btn-coach').classList.toggle('hidden', !canCoach); updateRabbitBtn();
     if (canCoach && !game.s.coachHinted) { game.s.coachHinted = true; game.save(); toast('New: tap 🎓 Coach to see how you played that hand'); }
     attachHaptics(); }
 }
@@ -1051,7 +1083,7 @@ function finishTourney() {
   backToLobby();
   const unlockedNew = !r.far && r.place <= 2 && r.unlocked > lvl;
   modal(`<div class="eyebrow">${esc(r.far ? FAR_TABLE.name : VENUES[lvl - 1].name)}</div><h2>${r.place === 1 ? (r.far ? 'You beat them all. Every one of them.' : 'You won the tournament!') : `You finished ${ordinal(r.place)}`}</h2>
-    <p>${r.prize ? `Prize: ${money(r.prize)}.` : `${esc(winnerName)} won it.`}${r.backerPaid ? ` ${BACKER.name} took his half: ${money(r.backerPaid)}.` : ''} Bankroll: ${money(game.bankroll)}.${unlockedNew ? `<br><b>Level ${r.unlocked} unlocked.</b>` : ''}</p>
+    <p>${r.prize ? `Prize: ${money(r.prize)}.` : `${esc(winnerName)} won it.`}${r.backerPaid ? ` ${BACKER.name} took his half: ${money(r.backerPaid)}.` : ''} Bankroll: ${money(game.bankroll)}.${unlockedNew ? `<br><b>Level ${r.unlocked} unlocked.</b>` : ''}${r.ticket ? `<br>🎟 You also won a <b>free seat</b> in the level ${r.ticket} tournament (${esc(VENUES[r.ticket - 1].name)}).` : ''}</p>
     <div class="standings">${standings.map(x => `<div class="st-row ${x.seat === 0 ? 'me' : ''}"><span class="st-place">${ordinal(x.place)}</span><span class="st-face">${x.seat ? faceHTML(x.name, x.look, 30) : youFace()}</span><span class="st-name">${esc(x.seat === 0 ? 'You' : x.name)}</span><span class="st-prize">${x.prize ? money(x.prize) : ''}</span></div>`).join('')}</div>
     ${rc ? '<button class="btn primary" data-act="recap">How the night went</button><button class="btn" data-act="ok">OK</button>' : '<button class="btn primary" data-act="ok">OK</button>'}`, { recap: () => showRecap(game.s.lastRecap) });
 }

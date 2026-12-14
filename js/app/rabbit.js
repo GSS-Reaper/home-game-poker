@@ -60,12 +60,25 @@ export function rabbitLine(kind, ap) {
   return pick;
 }
 
-/** someone else at the table comments on a rabbit hunt (or nobody does) */
-export function rabbitBystander(aps, payerSeat, rng = Math.random) {
+// what someone else says about YOUR rabbit hunt, by how it would have gone for you
+const ABOUT_YOU = {
+  hit: ['Ooh. That would\'ve hurt.', 'Well, now you know.', 'Good thing those don\'t count.', 'Yikes. Don\'t look at that too long.'],
+  pair: ['Eh. Probably not good enough anyway.', 'Coin flip at best.', 'Meh. Hard to say.'],
+  miss: ['Nothing there. Good fold.', 'Bricks. Saved yourself some money.', 'See? Nothing.', 'Wouldn\'t have helped.'],
+  none: ['Huh. Interesting.', 'There you go.', 'Satisfied?'],
+};
+
+/** someone else at the table comments on a rabbit hunt. With always, somebody always says something
+ *  (outcome = what it would have done for the payer: 'hit' | 'pair' | 'miss'). */
+export function rabbitBystander(aps, payerSeat, rng = Math.random, { always = false, outcome = null } = {}) {
   const pool = aps.map((ap, i) => ({ ap, seat: i + 1 })).filter(x => x.seat !== payerSeat && x.ap?.char && x.ap.char.voice !== 'alien');
   const scoffer = pool.find(x => SCOFFERS.has(x.ap.char.arch));
   if (scoffer && rng() < .3) return { seat: scoffer.seat, text: rabbitLine('scoff', scoffer.ap) };
   const greedy = pool.find(x => x.ap.char.arch === 'gambler' || x.ap.char.arch === 'lagfish');
   if (greedy && rng() < .15) return { seat: greedy.seat, text: rabbitLine('thanks', greedy.ap) };
-  return null;
+  if (!always || !pool.length) return null;
+  // the chattiest person at the table reacts
+  const talker = pool.slice().sort((a, b) => (b.ap.traits?.chattiness ?? .5) - (a.ap.traits?.chattiness ?? .5) + (rng() - .5) * .3)[0];
+  const lines = payerSeat === 0 ? ABOUT_YOU[outcome] ?? ABOUT_YOU.none : ABOUT_YOU.none;
+  return { seat: talker.seat, text: lines[Math.floor(rng() * lines.length)] };
 }

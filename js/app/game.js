@@ -24,7 +24,7 @@ export const CASH_STAKES = [
 // tournament ladder: buy-in in cents; difficulty = average skill of the table
 const LADDER_BUYINS = [20, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 25000, 50000, 100000];
 export const LADDER = LADDER_BUYINS.map((d, i) => ({
-  level: i + 1, buyIn: d * 100, prizes: [4, 2].map(m => d * 100 * m),   // winner 4x buy-in, runner-up 2x (the whole 6-player pool): two wins from the minimum bankroll covers the next level
+  level: i + 1, buyIn: d * 100, prizes: [4, 2].map(m => d * 100 * m),   // winner 4x buy-in, runner-up 2x (the whole 6-player pool); the winner also gets a free seat one level up
   skill: +(.22 + i * (.64 / (LADDER_BUYINS.length - 1))).toFixed(2), venue: VENUES[i].id,
 }));
 export const BLIND_LEVELS = [[10, 20], [15, 30], [25, 50], [50, 100], [75, 150], [100, 200], [150, 300], [200, 400], [300, 600], [400, 800], [600, 1200], [1000, 2000], [1500, 3000], [2000, 4000]];
@@ -32,7 +32,7 @@ export const HANDS_PER_LEVEL = 10;
 export const TOURNEY_CHIPS = 1500;
 export const START_BANKROLL = 10000;     // $100
 export const INFUSION = 10000;           // (legacy) cookie jar
-export const BANKROLL_MULT = 4;          // bankroll rule: never sit down with more than a quarter of your bankroll
+export const BANKROLL_MULT = 3;          // bankroll rule: never sit down with more than a third of your bankroll (was a quarter until v2.27: too slow to climb)
 export const BACKER = { name: 'Sal', share: .5, payback: 1.5 };   // the backer takes half your winnings until paid back 1.5x
 export const SEVEN_DEUCE_BBS = 3;   // 7-2 bounty: each player pays 3 big blinds (at the current blinds)
 
@@ -150,9 +150,12 @@ export class Game {
   }
   // ------------------------------------------------------------ money
   canAfford(c) { return this.s.bankroll >= c; }
-  /** bankroll rule: a buy-in can be at most a quarter of your bankroll */
+  /** bankroll rule: a buy-in can be at most a third of your bankroll */
   needFor(buyIn) { return buyIn * BANKROLL_MULT; }
   canEnter(buyIn) { return this.s.bankroll >= this.needFor(buyIn); }
+  /** free seats won by winning the tournament one level down (like a satellite): level -> count */
+  get tickets() { return (this.s.tickets ??= {}); }
+  hasTicket(level) { return (this.tickets[level] ?? 0) > 0; }
   get backer() { return (this.s.backer ??= { owed: 0, stakes: 0, lent: 0, repaid: 0 }); }
   /** Sal will stake you back up to one level below your best tournament level (never below level 1) */
   backerOffer() {
@@ -219,7 +222,8 @@ export class Sitting {
       this.buyIns = snap ? snap.buyIns : cfg.stake.buyIn;
     } else {
       stacks = players.map(() => TOURNEY_CHIPS); [sb, bb] = BLIND_LEVELS[0];
-      if (!snap) game.s.bankroll -= this.level.buyIn;
+      this.paid = snap ? (snap.paid ?? this.level.buyIn) : cfg.ticket && game.hasTicket(cfg.level) ? 0 : this.level.buyIn;
+      if (!snap) { if (cfg.ticket && !this.paid) game.tickets[cfg.level]--; else game.s.bankroll -= this.paid; }
       this.blindLevel = snap ? snap.blindLevel : 0; this.finishOrder = snap ? snap.finishOrder.slice() : []; // seats in order of elimination
       if (snap) [sb, bb] = BLIND_LEVELS[this.blindLevel];
     }
@@ -235,7 +239,7 @@ export class Sitting {
     this.resumed = !!snap;
     // cash games: who has sat at this table tonight, and which seats are empty (seat -> hands until someone sits down; -1 = nobody left to come)
     this.seen = new Set(snap?.seen ?? this.aps.map(a => a.name)); this.empty = { ...(snap?.empty ?? {}) };
-    game.s.current = snap ? game.s.current : { mode, startedAt: Date.now(), humanStack: mode === 'cash' ? cfg.stake.buyIn : null, buyIn: mode === 'tourney' ? this.level.buyIn : null };
+    game.s.current = snap ? game.s.current : { mode, startedAt: Date.now(), humanStack: mode === 'cash' ? cfg.stake.buyIn : null, buyIn: mode === 'tourney' ? this.paid : null };
     this.snapshot();
     game.save();
     log?.session({ mode, cfg: mode === 'cash' ? cfg.stake : this.level, opponents: this.aps.map(a => ({ name: a.name, type: a.char.archLabel, skill: +a.skill.toFixed(2) })), venue: venueId, settings: S });
@@ -246,7 +250,7 @@ export class Sitting {
     if (!this.game.s.current) return;
     this.game.s.current.snap = { mode: this.mode, stakeId: this.stake?.id ?? null, level: this.level?.level ?? null, names: this.aps.map(a => a.name),
       stacks: t.stacks.slice(), button: t.button, sb: t.sb, bb: t.bb, blindLevel: this.blindLevel ?? 0, finishOrder: (this.finishOrder || []).slice(),
-      handsHere: this.handsHere, buyIns: this.buyIns ?? 0, venueId: this.venueId, seen: [...(this.seen ?? [])], empty: { ...(this.empty ?? {}) }, dead: t.dead ?? 0, deadFrom: { ...(t.deadFrom ?? {}) }, at: Date.now() };
+      handsHere: this.handsHere, paid: this.paid ?? null, buyIns: this.buyIns ?? 0, venueId: this.venueId, seen: [...(this.seen ?? [])], empty: { ...(this.empty ?? {}) }, dead: t.dead ?? 0, deadFrom: { ...(t.deadFrom ?? {}) }, at: Date.now() };
   }
   get humanSeat() { return 0; }
   get humanStack() { return this.table.stacks[0]; }
@@ -369,10 +373,12 @@ export class Sitting {
       const prize = place <= 2 ? this.level.prizes[place - 1] : 0;
       g.s.bankroll += prize;
       g.s.career.tourneys++; if (prize) g.s.career.cashes++; if (place === 1) g.s.career.wins++;
-      g.s.career.net += prize - this.level.buyIn;
+      const paid = this.paid ?? this.level.buyIn;
+      g.s.career.net += prize - paid;
       if (place <= 2 && g.s.ladder.unlocked === this.level.level) g.s.ladder.unlocked = Math.min(LADDER.length, this.level.level + 1);
       g.s.ladder.history.push({ level: this.level.level, place, prize, at: Date.now() });
-      result = { place, prize, net: prize - this.level.buyIn, unlocked: g.s.ladder.unlocked };
+      result = { place, prize, net: prize - paid, unlocked: g.s.ladder.unlocked, free: !paid };
+      if (place === 1 && !this.level.far && this.level.level < LADDER.length) { const up = this.level.level + 1; g.tickets[up] = (g.tickets[up] ?? 0) + 1; result.ticket = up; }
       result.backerPaid = g.repayFrom(prize, `${this.level.far ? 'The Far Table' : `Level ${this.level.level} tournament`}, ${place === 1 ? '1st' : '2nd'} place`);
       if (this.level.far) { result.far = true; if (place === 1) (g.s.secret ??= {}).farWins = (g.s.secret.farWins ?? 0) + 1; }
     }

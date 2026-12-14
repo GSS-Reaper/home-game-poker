@@ -555,3 +555,5 @@ html { background: #0d0b0a; }
 .board .cardf.rabbit-first::after { content: '🐇'; position: absolute; top: -11px; left: -7px; font-size: 15px; filter: none; }
 /* at the table, messages pop up near the top (under the blinds line) so they never cover your cards or the buttons */
 .toast.at-table { bottom: auto; top: calc(var(--safe-top) + 58px); }
+/* rabbit hunt in progress: the Deal button waits (v2.27) */
+#btn-deal.waiting { opacity: .6; }
