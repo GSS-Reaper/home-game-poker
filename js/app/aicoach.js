@@ -87,6 +87,15 @@ const VERDICT = { good: 'Correct', tune: 'Imprecise (right idea, executed imperf
 
 export function factsFor(st, hand) {
   const s = st.spot, L = [];
+  // the key decision comes with the coach's full notes: the situation, the read, the night, the pressure, the verdict
+  const M = hand?.review?.moment;
+  if (M && hand.review.steps[M.i] === st) {
+    const H = { scene: 'Situation', read: 'What the opponent could have', night: 'Earlier tonight', tour: 'Tournament pressure', hard: 'Why it was hard', verdict: 'Answer', root: 'Where it started', size: 'Bet size', tune: 'What was better' };
+    for (const x of M.paras) L.push(`${H[x.k] ?? 'Note'}: ${x.text}`);
+    if (M.next) L.push(`Advice for next time: ${M.next}`);
+    if (st.pattern) L.push(`Player's long-term record: ${st.pattern}`);
+    return L.join('\n');
+  }
   if (s) {
     L.push(`Street: ${s.street}. Your cards: ${s.you.map(cardTxt).join(' ')}.${s.board?.length ? ` Board: ${s.board.map(cardTxt).join(' ')}.` : ''}`);
     L.push(`Pot: ${bb(s.pot, s.bb)}. ${s.toCall > 0 ? `You had to call ${bb(s.toCall, s.bb)}${s.villain ? ` (bet by ${s.villain})` : ''}.` : 'Nobody had bet yet.'} Position: ${s.pos}.`);
@@ -112,14 +121,15 @@ export function factsFor(st, hand) {
   return L.join('\n');
 }
 
-const SYSTEM = `You are a blunt, neutral poker coach reviewing one decision a player made.
+const SYSTEM = `You are a blunt, neutral poker coach talking to a player about one decision.
 Rules:
-- Write 3 to 5 sentences of plain English, speaking to the player as "you". No headings, no lists.
-- Lead with the single most important point about THIS decision, using the actual cards, players and situation.
-- If the verdict is a mistake, say so directly and say what to do instead and why. Be critical rather than kind.
+- Write 4 to 6 sentences of plain, everyday English, speaking to the player as "you". No headings, no lists.
+- Describe how the moment looked at the table, then say what the right play was and why. Be critical rather than kind.
+- If the facts mention something from earlier tonight or the tournament, use it: it matters more than general advice.
+- Avoid poker slang. Say "just called", not "limped"; "the hands they could have", not "range".
+- If the facts say it was close, say it was close. Do not call it a mistake.
 - Use only the facts provided. Every number you write must appear in the facts. Never invent odds, sizes or history.
-- Do not praise. Never use words like great, nice, well done, excellent, solid.
-- Mention the player's long-term record only if it is in the facts.`;
+- Do not praise. Never use words like great, nice, well done, excellent, solid.`;
 
 const recentOpenings = [];
 

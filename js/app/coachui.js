@@ -3,10 +3,11 @@
 import { TOPICS, TILT_PLAN, normAction } from './coachmodel.js';
 import { RANKS, rank, suit } from '../engine/cards.js';
 import * as AI from './aicoach.js';
+import { TERMS, glossify } from './glossary.js';
 
 export function makeCoachUI({ $, esc, modal, toast, cardHTML, game, model, getAPs, onChange }) {
   const pct = x => Math.round(100 * x) + '%';
-  const bbTxt = (x, bb) => { const v = x / bb; return (v >= 10 ? Math.round(v) : +v.toFixed(1)) + ' BB'; };
+  const bbTxt = (x, bb) => { const v = x / bb; return (v >= 10 ? Math.round(v) : +v.toFixed(1)) + ' big blinds'; };
   const cards = cs => (cs || []).map(c => cardHTML(c)).join('');
   const cardTxt = c => (RANKS[rank(c)] === 'T' ? '10' : RANKS[rank(c)]) + '♣♦♥♠'[suit(c)];
   const ACT = { fold: 'Fold', call: 'Call', raise: 'Raise', bet: 'Bet', check: 'Check' };
@@ -38,7 +39,7 @@ export function makeCoachUI({ $, esc, modal, toast, cardHTML, game, model, getAP
     if (L.length) parts.push(`<div class="card cz-card"><div class="eyebrow">What's costing you</div>${L.map(l => `<div class="cz-leak">
         <div class="cz-lt">${esc(l.title)}${l.back ? ' <span class="cz-down">back again</span>' : ''}${l.trend >= .15 ? ' <span class="cz-up">improving</span>' : l.trend <= -.15 ? ' <span class="cz-down">slipping</span>' : ''}</div>
         ${l.evidence.map(x => `<div class="cz-ev">${esc(x)}</div>`).join('')}</div>`).join('')}
-      <p class="muted small cz-note">Costs are rough estimates from each decision's odds. They're for comparing leaks, not for your bankroll.</p></div>`);
+      <p class="muted small cz-note">Costs are rough estimates from each decision's odds. They're for comparing habits, not for your bankroll.</p></div>`);
     const S = model.strengths();
     if (S.length) parts.push(`<div class="card cz-card"><div class="eyebrow">Where you're sound</div>${S.map(s => `<div class="cz-good">✓ ${esc(s.text)} <span class="muted small">(${s.right} of your last ${s.of})</span></div>`).join('')}</div>`);
     parts.push(calibCard());
@@ -46,6 +47,7 @@ export function makeCoachUI({ $, esc, modal, toast, cardHTML, game, model, getAP
     parts.push(readsCard());
     parts.push(sessionsCard());
     parts.push(prefsCard());
+    parts.push(`<div class="card cz-card"><details class="gl-list"><summary>Poker words, explained</summary>${TERMS.map(t => `<p><b>${esc(t.name)}</b> ${esc(t.def)}</p>`).join('')}</details></div>`);
     el.innerHTML = parts.filter(Boolean).join('');
     el.onclick = e => {
       const b = e.target.closest('[data-cz]'); if (!b || b.disabled) return;
@@ -76,7 +78,7 @@ export function makeCoachUI({ $, esc, modal, toast, cardHTML, game, model, getAP
         <div class="row gap">${n ? `<button class="btn" data-cz="practice-focus">Practice this (${n})</button>` : ''}<button class="btn ghost" data-cz="pick">Change focus</button></div></div>`;
     }
     const C = model.focusCandidates();
-    if (!C.length) return model.d.hands >= 30 ? `<div class="card cz-card"><div class="eyebrow">Your focus</div><p class="cz-p">No clear leak yet. Keep playing and I'll suggest one as soon as a pattern shows up.</p></div>` : '';
+    if (!C.length) return model.d.hands >= 30 ? `<div class="card cz-card"><div class="eyebrow">Your focus</div><p class="cz-p">No clear weak spot yet. Keep playing and I'll suggest one as soon as a pattern shows up.</p></div>` : '';
     return `<div class="card cz-card"><div class="eyebrow">Pick one thing to work on</div><p class="cz-p small muted">One at a time works best. I'll watch for it in every hand and tell you how it's going.</p>
       ${C.map(c => `<button class="cz-opt" data-cz="set:${c.topic}"><b>${esc(c.title)}</b><span>${esc(c.evidence[0] || '')}</span></button>`).join('')}</div>`;
   }
@@ -105,7 +107,7 @@ export function makeCoachUI({ $, esc, modal, toast, cardHTML, game, model, getAP
     const opts = AI.AI_MODELS.map(x => `<button class="cz-seg ai-m ${x.id === m.id ? 'on' : ''}" data-cz="aim:${x.id}" ${busy ? 'disabled' : ''}>${x.name} <span class="muted">${x.size}</span></button>`).join('');
     const ready = st.status === 'ready';
     return `<div class="eyebrow">AI coach on this phone</div>
-      <p class="cz-p">A small AI model runs on your iPhone, with no internet needed once it's downloaded. It writes each hand review fresh from the coach's analysis, instead of the stock text. It can't change the coach's verdicts, and if it gets a number wrong, the built-in text is shown instead.</p>
+      <p class="cz-p">A small AI model runs on your iPhone, with no internet needed once it's downloaded. It rewrites the coach's notes on the key decision of each hand in its own words. It can't change the coach's verdicts, and if it gets a number wrong, the built-in text is shown instead.</p>
       <div class="ai-models">${opts}</div><p class="muted small cz-note">${esc(m.note)}</p>
       ${bar}${err}
       ${aiDownloaded ? `<p class="cz-p small">✓ ${esc(m.name)} is downloaded on this phone.${ready ? ' Loaded and ready.' : ''}</p>` : `<p class="cz-p small">Not downloaded yet. The download is ${m.size} — use Wi-Fi. You only download once.</p>`}
@@ -153,14 +155,14 @@ export function makeCoachUI({ $, esc, modal, toast, cardHTML, game, model, getAP
       const i = +el.dataset.ai, st = r.steps[i];
       el.innerHTML = '<p class="co-ai-wait">The coach is writing…</p>';
       const res = await AI.writeNote(st, hand, (t, reset) => { if (document.body.contains(el)) el.innerHTML = reset ? '<p class="co-ai-wait">Rewriting…</p>' : aiHTML(t) + '<span class="co-ai-cursor">▍</span>'; }, { cancelled: () => !alive() });
-      if (res.ok) { (hand.ai ??= {})[i] = res.text; if (document.body.contains(el)) el.innerHTML = aiHTML(res.text); }
+      if (res.ok) { (hand.ai ??= {})[i] = res.text; if (document.body.contains(el)) { el.innerHTML = aiHTML(res.text); glossify(el); } }
       else if (res.reason !== 'cancelled') fallback(el, st, res.reason);
       else return;
     }
   }
   function fallback(el, st, reason) {
     if (!document.body.contains(el)) return;
-    el.innerHTML = `<p class="co-ai-note">AI note not used (${esc(reason ?? 'error')}). Built-in review below.</p>`;
+    el.innerHTML = `<p class="co-ai-note">AI note not used (${esc(reason ?? 'error')}). The coach's own notes are below.</p>`;
     const det = el.parentElement?.querySelector('details.co-more'); if (det) det.open = true;
   }
 
@@ -175,7 +177,7 @@ export function makeCoachUI({ $, esc, modal, toast, cardHTML, game, model, getAP
   // how you handle other players' habits (blind stealers, wild raisers, tight raisers, limpers, constant flop-bettors)
   function vsOppHTML() {
     const V = model.d.vsOpp; if (!V) return '';
-    const NAMES = { steal: 'Players stealing your blinds', maniac: 'Wild raisers', nit_raise: 'Tight players raising', threebettor: 'Frequent re-raisers', limpers: 'Frequent limpers', cbettor: 'Players who bet every flop' };
+    const NAMES = { steal: 'Players stealing your blinds', maniac: 'Wild raisers', nit_raise: 'Tight players raising', threebettor: 'Frequent re-raisers', limpers: 'Players who often just call', cbettor: 'Players who bet every flop' };
     const rows = Object.entries(V).filter(([k, z]) => z.n >= 4 && NAMES[k]);
     if (!rows.length) return '';
     return `<div class="eyebrow" style="margin-top:12px">Adjusting to other players</div>${rows.map(([k, z]) => `<p class="cz-p">${NAMES[k]}: you made the adjusted play <b>${pct(z.fit / z.n)}</b> of the time (${z.fit} of ${z.n})${k === 'steal' ? `; you folded ${z.fold} of ${z.n} times` : ''}.${z.fit / z.n < .6 ? ' This is a gap.' : ''}</p>`).join('')}`;
@@ -183,10 +185,10 @@ export function makeCoachUI({ $, esc, modal, toast, cardHTML, game, model, getAP
   // how big you bet, by what the bet was for, against the range that fits those spots
   function sizesHTML() {
     const Z = model.d.sizes ?? {};
-    const rows = [['preflop', 'Opening raises'], ['preflop_raise', 'Re-raises before the flop'], ['value', 'Value bets'], ['thin', 'Bets with medium hands'], ['semi', 'Semi-bluffs'], ['bluff', 'Bluffs'], ['value_raise', 'Raises for value']]
+    const rows = [['preflop', 'Opening raises'], ['preflop_raise', 'Re-raises before the flop'], ['value', 'Bets with strong hands'], ['thin', 'Bets with medium hands'], ['semi', 'Bets with draws'], ['bluff', 'Bluffs'], ['value_raise', 'Raises with strong hands']]
       .map(([k, t]) => [t, Z[k]]).filter(([, z]) => z && z.n >= 4);
     if (!rows.length) return '';
-    const v = (z, x) => z.unit === 'pot' ? pct(x) + ' of the pot' : z.unit === 'x' ? x.toFixed(1) + '× their bet' : x.toFixed(1) + ' BB';
+    const v = (z, x) => z.unit === 'pot' ? pct(x) + ' of the pot' : z.unit === 'x' ? x.toFixed(1) + '× their bet' : x.toFixed(1) + ' big blinds';
     return `<div class="cz-sizes"><div class="eyebrow" style="margin-top:12px">Your bet sizes</div>${rows.map(([t, z]) => {
       const judge = z.avg < z.lo * .85 ? 'low' : z.avg > z.hi * 1.25 ? 'high' : 'ok';
       const offN = z.small + z.big;
@@ -214,7 +216,7 @@ export function makeCoachUI({ $, esc, modal, toast, cardHTML, game, model, getAP
     const opt = (k, t) => `<button class="cz-seg ${(cur === 'short' ? 'short' : 'full') === k ? 'on' : ''}" data-cz="detail:${k}">${t}</button>`;
     return `<div class="card cz-card"><div class="eyebrow">How the coach talks to you</div>
       <div class="cz-row"><span>Hand reviews</span><span class="cz-segs">${opt('full', 'Full')}${opt('short', 'Short')}</span></div>
-      <p class="muted small cz-note">Full explains every decision: the reasoning, the principle behind it, the bet size and the numbers. Short keeps the costly decisions in full and tucks smaller notes away.</p>
+      <p class="muted small cz-note">Each review leads with the one decision that mattered most. Full opens the breakdown of every decision underneath; Short keeps it folded away.</p>
       ${model.d.disputes ? `<p class="muted small cz-note">You've disagreed with the coach ${model.d.disputes} time${model.d.disputes === 1 ? '' : 's'}; those decisions don't count against you.</p>` : ''}</div>`;
   }
 
@@ -244,7 +246,7 @@ export function makeCoachUI({ $, esc, modal, toast, cardHTML, game, model, getAP
     let R = [];
     try { R = model.tableReads(getAPs(), game.settings.humanName).filter(r => r.verdict); } catch (e) { console.warn('reads', e); }
     if (!R.length) return '';
-    const LABEL = { tight_player: 'only plays premium hands', calls_everything: 'calls everything', folds_to_pressure: 'folds when someone bets', always_stabs: 'bets every time it\'s checked to you', bluffs_big: 'bluffs with big bets', big_means_strong: 'only bets big with a real hand', raise_means_monster: 'only raises with monsters' };
+    const LABEL = { tight_player: 'only plays the best hands', calls_everything: 'calls everything', folds_to_pressure: 'folds when someone bets', always_stabs: 'bets every time it\'s checked to you', bluffs_big: 'bluffs with big bets', big_means_strong: 'only bets big with a real hand', raise_means_monster: 'only raises with huge hands' };
     const V = { true: ['right', 'They\'re right'], partly: ['partly', 'Partly right'], false: ['wrong', 'Not any more'] };
     return `<div class="card cz-card"><div class="eyebrow">What the regulars have figured out</div>
       <p class="cz-p small muted">They remember you and adjust. Here's what they think, checked against what you actually do.</p>
@@ -257,14 +259,14 @@ export function makeCoachUI({ $, esc, modal, toast, cardHTML, game, model, getAP
     const S = model.recentSessions(8).filter(s => s.dec >= 5);
     if (S.length < 2) return '';
     return `<div class="card cz-card"><div class="eyebrow">Decisions vs results</div>
-      <div class="cz-sess">${S.map(s => `<div class="cz-srow"><span>${esc(dayWord(s.at))}</span><span>${s.hands} hands</span><span><b>${pct(s.score)}</b> sound</span><span class="${s.netBB >= 0 ? 'pos' : 'neg'}">${s.netBB >= 0 ? '+' : ''}${s.netBB} BB</span></div>`).join('')}</div>
+      <div class="cz-sess">${S.map(s => `<div class="cz-srow"><span>${esc(dayWord(s.at))}</span><span>${s.hands} hands</span><span><b>${pct(s.score)}</b> sound</span><span class="${s.netBB >= 0 ? 'pos' : 'neg'}">${s.netBB >= 0 ? '+' : ''}${s.netBB} big blinds</span></div>`).join('')}</div>
       <p class="muted small cz-note">Over a few hundred hands, luck swamps skill: even a strong player can lose for weeks. "Sound" is the share of your reviewed decisions the coach agreed with. That's the number to watch.</p></div>`;
   }
 
   // ============================================================ choosing a focus
   function pickFocus() {
     const C = model.focusCandidates();
-    if (!C.length) { toast('No clear leak to work on yet.'); return; }
+    if (!C.length) { toast('No clear weak spot to work on yet.'); return; }
     modal(`<button class="modal-x" data-act="close" aria-label="Close">✕</button><div class="eyebrow">Coach</div><h2>Pick one thing to work on</h2>
       <p>These cost you the most lately. Pick whichever you want; one at a time works best.</p>
       ${C.map((c, i) => `<button class="cz-opt" data-act="f${i}"><b>${esc(c.title)}</b><span>${esc(c.evidence[0] || '')}</span><span class="cz-plan2">“${esc(c.plan)}”</span></button>`).join('')}
@@ -315,7 +317,7 @@ export function makeCoachUI({ $, esc, modal, toast, cardHTML, game, model, getAP
       const s = x.spot;
       const best = bestTxt(x);
       const didTxt = { fold: 'folded', call: 'called', raise: 'raised', bet: 'bet', check: 'checked' }[x.did] ?? x.did;
-      const result = x.netBB > 0 ? `won ${x.netBB} BB` : x.netBB < 0 ? `lost ${-x.netBB} BB` : 'broke even';
+      const result = x.netBB > 0 ? `won ${x.netBB} big blinds` : x.netBB < 0 ? `lost ${-x.netBB} big blinds` : 'broke even';
       const resulting = (x.verdict === 'leak' || x.verdict === 'ok') && x.netBB > 0 ? ' The result was good, but the decision loses over time.' : (x.verdict === 'good' || x.verdict === 'tune') && x.netBB < 0 ? ' The result was bad, but the decision was right.' : '';
       const shown = x.shown?.length ? ` ${x.shown.map(sh => `${esc(sh.name)} had ${sh.cards.map(cardTxt).join(' ')}`).join('; ')}.` : '';
       const head = g.right ? '✓ Correct' : g.surprise ? '✗ Wrong — and you were sure' : '✗ Wrong';
@@ -378,7 +380,7 @@ export function makeCoachUI({ $, esc, modal, toast, cardHTML, game, model, getAP
       b.outerHTML = '<span class="cz-disdone">Noted. This decision won\'t count against your record.</span>';
     } });
     return {
-      top: `${ratingLine(rating)}${focusHit ? `<div class="co-focus">🎯 Your focus: <b>${esc(TOPICS[f.topic].title)}</b></div>` : ''}${(r.personal ?? []).map(x => `<p class="co-personal">${esc(x)}</p>`).join('')}`,
+      top: `${ratingLine(rating)}${focusHit ? `<div class="co-focus">🎯 Your focus: <b>${esc(TOPICS[f.topic].title)}</b></div>` : ''}${(r.personal ?? []).filter(x => !(/^This came/.test(x) && r.moment?.paras.some(p => /after you lost/.test(p.text)))).map(x => `<p class="co-personal">${esc(x)}</p>`).join('')}`,
       step: st => `${st.history && !(st.pattern && /^Pattern:/.test(st.history)) ? `<p class="co-hist">📈 ${esc(st.history)}</p>` : ''}${(st.verdict === 'leak' || st.verdict === 'ok') && st.decId ? (disputed.has(st.decId) ? '<span class="cz-disdone">You disagreed with this one.</span>' : `<button class="cz-dis" data-cx="dis" data-id="${esc(st.decId)}">I disagree</button>`) : ''}`,
       close: st => st.verdict === 'ok' && (st.cost ?? 0) < .5,
       small: st => model.isSmall(st),

@@ -250,7 +250,7 @@ export class Sitting {
     if (!this.game.s.current) return;
     this.game.s.current.snap = { mode: this.mode, stakeId: this.stake?.id ?? null, level: this.level?.level ?? null, names: this.aps.map(a => a.name),
       stacks: t.stacks.slice(), button: t.button, sb: t.sb, bb: t.bb, blindLevel: this.blindLevel ?? 0, finishOrder: (this.finishOrder || []).slice(),
-      handsHere: this.handsHere, paid: this.paid ?? null, buyIns: this.buyIns ?? 0, venueId: this.venueId, seen: [...(this.seen ?? [])], empty: { ...(this.empty ?? {}) }, dead: t.dead ?? 0, deadFrom: { ...(t.deadFrom ?? {}) }, at: Date.now() };
+      handsHere: this.handsHere, paid: this.paid ?? null, buyIns: this.buyIns ?? 0, venueId: this.venueId, seen: [...(this.seen ?? [])], empty: { ...(this.empty ?? {}) }, dead: t.dead ?? 0, deadFrom: { ...(t.deadFrom ?? {}) }, coach: this.coachNotes?.() ?? this.cfg.resume?.coach ?? null, at: Date.now() };
   }
   get humanSeat() { return 0; }
   get humanStack() { return this.table.stacks[0]; }

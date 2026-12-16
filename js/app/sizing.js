@@ -10,9 +10,9 @@
 //    re-raises about 3× in position, 4× out of position, + 1× per caller in between.
 
 const pctTxt = x => `${Math.round(x * 100)}%`;
-const bbTxt = (v, bb) => `${+(v / bb).toFixed(1)} BB`;
+const bbTxt = (v, bb) => `${+(v / bb).toFixed(1)} big blind${+(v / bb).toFixed(1) === 1 ? '' : 's'}`;
 const oneIn = p => p <= 0 ? 'almost never' : `about 1 time in ${(1 / p).toFixed(p > .4 ? 1 : 0)}`;
-const sizeWord = f => f >= 1.2 ? 'an overbet (more than the pot)' : f >= .9 ? 'about a pot-sized bet' : f >= .6 ? 'a big bet' : f >= .4 ? 'a medium bet' : f >= .25 ? 'a small bet' : 'a tiny bet';
+const sizeWord = f => f >= 1.2 ? 'more than the whole pot' : f >= .9 ? 'about the size of the pot' : f >= .6 ? 'a big bet' : f >= .4 ? 'a medium bet' : f >= .25 ? 'a small bet' : 'a tiny bet';
 const range = (lo, hi) => `${Math.round(lo * 100)}–${Math.round(hi * 100)}%`;
 
 export function postflopSizing(x) {
@@ -39,7 +39,7 @@ export function postflopSizing(x) {
     if (intent === 'value') {
       if (river) { lo = eq >= .85 ? .66 : .5; hi = eq >= .85 ? 1 : .8; reasons.push('on the river there are no more cards to protect against, so the only question is how much a worse hand will pay'); }
       else if (drawy) { lo = .6; hi = .85; reasons.push(`the board has ${tex.flushPossible || tex.wet > .5 ? 'flush and straight' : 'straight'} draws on it, and you want them to pay a real price to chase${frac < .6 ? ` — at ${pctTxt(frac)} of the pot a draw only needs to win ${oneIn(frac / (1 + 2 * frac))} to call, and a flush draw wins about 1 time in 5 on the next card alone, so a bet that small lets them in cheaply` : ''}`); }
-      else { lo = .4; hi = .7; reasons.push('the board is fairly dry, so there\'s less to protect against — you\'re sizing for what one-pair hands will call'); }
+      else { lo = .4; hi = .7; reasons.push('the board has few draws, so there\'s less to protect against — you\'re sizing for what one-pair hands will call'); }
       if (calls) { lo += .1; hi = Math.min(1.5, hi + .3); reasons.push(callsTxt); }
       else if (folds && !drawy) { lo = .33; hi = .55; reasons.push(foldsTxt); }
       if (opps.length > 1) { lo += .05; hi += .1; reasons.push(`with ${opps.length} players in, someone is more likely to have something worth calling with`); }
@@ -54,7 +54,7 @@ export function postflopSizing(x) {
       if (opps.length > 1) reasons.push(`with ${opps.length} players in, it's much harder to get everyone to fold, so don't overdo it`);
     } else {
       lo = river ? .5 : .33; hi = river ? .85 : .66;
-      reasons.push(river ? 'a river bluff has to tell a believable story of a strong hand; a small river bet looks weak and gets looked up' : 'an early bluff doesn\'t need to be big — a half-pot bet tells the same story as a pot-sized one and risks less when they call');
+      reasons.push(river ? 'a river bluff has to tell a believable story of a strong hand; a small river bet looks weak and gets looked up' : 'an early bluff doesn\'t need to be big — a half-pot bet tells the same story as one the size of the pot and risks less when they call');
     }
   }
   const fmt = v => unit === 'x' ? `${v.toFixed(1)}×` : pctTxt(v);
@@ -62,9 +62,9 @@ export function postflopSizing(x) {
 
   paras.push(sizeDesc);
   paras.push({
-    value: 'What this bet was for: value. You were likely ahead, so the goal is to get paid by worse hands. The right size is the biggest one that worse hands will still call — too small and you leave money behind; too big and only better hands call.',
-    thin: 'What this bet was for: thin value and protection. Your hand was probably ahead, but not by much. You want worse hands to call and draws to pay, without building a pot that only better hands will play for.',
-    semi: 'What this bet was for: a semi-bluff. You weren\'t ahead yet, but you had a draw. You win if they fold now, and you still have outs if they call — so the bet should be big enough to make folding tempting.',
+    value: 'What this bet was for: getting paid. You were likely ahead, so the goal is to get paid by worse hands. The right size is the biggest one that worse hands will still call — too small and you leave money behind; too big and only better hands call.',
+    thin: 'What this bet was for: a bit of both: getting paid, and making others pay to catch up. Your hand was probably ahead, but not by much. You want worse hands to call and draws to pay, without building a pot that only better hands will play for.',
+    semi: 'What this bet was for: betting a draw. You weren\'t ahead yet, but you had a draw. You win if they fold now, and you can still hit your card if they call — so the bet should be big enough to make folding tempting.',
     bluff: 'What this bet was for: a bluff. It only makes money if they fold.',
   }[intent]);
   if (intent === 'bluff' || intent === 'semi') {
@@ -81,7 +81,7 @@ export function postflopSizing(x) {
   if (allin && !off) { label = 'All-in'; paras.push(`You were all-in, so the size was set mostly by your stack.`); }
   else if (!off) {
     label = frac < lo ? 'Slightly too small' : frac > hi ? 'Slightly too big' : 'Correct size';
-    paras.push(frac < lo ? 'Yours was under that range. Small enough not to be a big error, but it leaves money behind every time, and it adds up over many hands.' : frac > hi ? 'Yours was over that range. Not a big error, but it risks more than the spot needs.' : 'Your size was inside that range.');
+    paras.push(frac < lo ? 'Yours was under that. Small enough not to be a big error, but it leaves money behind every time, and it adds up over many hands.' : frac > hi ? 'Yours was over that. Not a big error, but it risks more than the spot needs.' : 'Your size fit.');
   } else if (off === 'small') {
     label = 'Too small';
     paras.push(intent === 'value' ? `Yours was smaller than that. Worse hands that called ${fmt(frac)} would usually have called ${fmt(lo)} too, so the difference is money you didn't collect${drawy && !river ? ' — and you let the draws in cheaply' : ''}.`
@@ -109,9 +109,9 @@ export function preflopSizing(x) {
     desc = `You raised to ${xbb.toFixed(1)} big blinds.`;
     what = 'An opening raise does two jobs: it can win the blinds straight away, and when it gets called it builds a pot with you holding the better hand against fewer players.';
     reasons.push('a standard opening raise is about 3 big blinds');
-    if (limpers) reasons.push(`each player who already just called (${limpers} here) adds 1 more, because they've already shown they'll put money in and a 3 BB raise gives them a cheap call`);
+    if (limpers) reasons.push(`each player who already just called (${limpers} here) adds 1 more, because they've already shown they'll put money in and a small raise gives them a cheap call`);
     if (loose) reasons.push('this table calls a lot, so a slightly bigger raise still gets called by worse hands while thinning the field');
-    if (blind) reasons.push('from the blinds you\'ll be first to act after the flop, so a bit more now makes it costlier for others to come along and play position against you');
+    if (blind) reasons.push('from the blinds you\'ll be first to act after the flop, so a bit more now makes it costlier for others to come along and act after you every time');
   } else {
     unit = 'x'; frac = to / Math.max(1, lastRaiseTo);
     desc = `You re-raised to ${xbb.toFixed(1)} big blinds over a raise to ${(lastRaiseTo / bb).toFixed(1)} — ${frac.toFixed(1)} times their raise.`;
@@ -119,8 +119,8 @@ export function preflopSizing(x) {
       const t = (blind ? 3.8 : 3) + coldCallers;
       lo = t - .4; hi = t + .8;
       what = 'A re-raise either takes the pot right now or builds a bigger one while you probably hold the better hand.';
-      reasons.push(blind ? 'out of position (from the blinds) a re-raise should be about 4 times their raise, because you\'ll act first all hand and want to end it sooner or play a bigger pot with the edge' : 'in position a re-raise of about 3 times their raise is standard');
-      if (coldCallers) reasons.push(`${coldCallers} other player${coldCallers > 1 ? 's' : ''} already called the raise, so you add about 1× each to keep it from being a cheap multi-way pot`);
+      reasons.push(blind ? 'from the blinds, a re-raise should be about 4 times their raise, because you\'ll act first all hand and want to end it sooner or play a bigger pot with the better hand' : 'when you act last, a re-raise of about 3 times their raise is standard');
+      if (coldCallers) reasons.push(`${coldCallers} other player${coldCallers > 1 ? 's' : ''} already called the raise, so you add about 1× each to keep it from being a cheap pot for everyone`);
     } else {
       lo = 2.1; hi = 2.7;
       what = 'A raise on top of a re-raise usually means a very strong hand.';
@@ -130,15 +130,15 @@ export function preflopSizing(x) {
   if (allin) {
     const deep = stack != null && stack / bb > 40;
     paras.push(desc, what);
-    if (deep && p < .93) { paras.push(`You moved all-in with a deep stack (${Math.round(stack / bb)} BB). With anything short of aces or kings, that risks your whole stack to win a small pot: the hands that call usually beat you, and the hands you beat fold. A normal-sized raise keeps you in the hand for much less.`); return { off: 'big', label: 'Too big', text: paras.join('\n\n'), intent: 'preflop', frac, lo, hi, unit, cost: 2 }; }
-    paras.push(deep ? 'All-in with a deep stack is the wrong size even with a premium hand: a normal raise gets more from worse hands, which fold to an all-in.' : 'You were short enough that all-in is the natural size.');
+    if (deep && p < .93) { paras.push(`You moved all-in with a deep stack (${Math.round(stack / bb)} big blinds). With anything short of aces or kings, that risks your whole stack to win a small pot: the hands that call usually beat you, and the hands you beat fold. A normal-sized raise keeps you in the hand for much less.`); return { off: 'big', label: 'Too big', text: paras.join('\n\n'), intent: 'preflop', frac, lo, hi, unit, cost: 2 }; }
+    paras.push(deep ? 'All-in with a deep stack is the wrong size even with a top hand: a normal raise gets more from worse hands, which fold to an all-in.' : 'You were short enough that all-in is the natural size.');
     return { off: null, label: 'All-in', text: paras.join('\n\n'), intent: 'preflop', frac, lo, hi, unit, cost: 0 };
   }
-  const fmt = v => unit === 'x' ? `${v.toFixed(1)}×` : `${v.toFixed(1)} BB`;
-  paras.push(desc, what, `Here, aim for about ${fmt(lo)}–${fmt(hi)}${unit === 'x' ? ` (${(lo * lastRaiseTo / bb).toFixed(1)}–${(hi * lastRaiseTo / bb).toFixed(1)} BB)` : ''}: ${reasons.join('; ')}.`);
+  const fmt = v => unit === 'x' ? `${v.toFixed(1)}×` : `${v.toFixed(1)} big blinds`;
+  paras.push(desc, what, `Here, aim for about ${fmt(lo)}–${fmt(hi)}${unit === 'x' ? ` (${(lo * lastRaiseTo / bb).toFixed(1)}–${(hi * lastRaiseTo / bb).toFixed(1)} big blinds)` : ''}: ${reasons.join('; ')}.`);
   let off = null, label;
   if (frac < lo * .85) off = 'small'; else if (frac > hi * 1.35) off = 'big';
-  if (!off) { label = frac < lo ? 'Slightly too small' : frac > hi ? 'Slightly too big' : 'Correct size'; paras.push(frac < lo ? 'Yours was under that range: a small error, but an error.' : frac > hi ? 'Yours was over that range: a small error, but an error.' : 'Your size was inside that range.'); }
+  if (!off) { label = frac < lo ? 'Slightly too small' : frac > hi ? 'Slightly too big' : 'Correct size'; paras.push(frac < lo ? 'Yours was under that: a small error, but an error.' : frac > hi ? 'Yours was over that: a small error, but an error.' : 'Your size fit.'); }
   else if (off === 'small') { label = 'Too small'; paras.push(`Yours was smaller than that. A small ${raisedPre ? 're-raise' : 'raise'} gives everyone a good price to call, so you end up playing your good hand against more players and worse odds — and you get less money in while you're ahead.`); }
   else { label = 'Too big'; paras.push(`Yours was bigger than that. An oversized ${raisedPre ? 're-raise' : 'raise'} mostly folds out the hands you beat and gets called by the ones that beat you, and it costs more the times you have to give up.`); }
   const cost = off ? Math.abs((lo + hi) / 2 - frac) * (unit === 'x' ? lastRaiseTo / bb : 1) * .25 : 0;

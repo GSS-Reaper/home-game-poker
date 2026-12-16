@@ -557,3 +557,25 @@ html { background: #0d0b0a; }
 .toast.at-table { bottom: auto; top: calc(var(--safe-top) + 58px); }
 /* rabbit hunt in progress: the Deal button waits (v2.27) */
 #btn-deal.waiting { opacity: .6; }
+
+/* ---- the key decision of a hand, and tappable poker terms */
+.km { text-align: left; margin: 10px 0 0; padding: 12px 14px 10px; border-radius: 14px; background: var(--panel2); border-left: 3px solid #8fd19e; }
+.km.ok { border-left-color: #d9a441; } .km.leak { border-left-color: #e07070; } .km.close { border-left-color: #8fb0e0; }
+.km p { font-size: 15px; line-height: 1.5; margin: 0 0 10px; color: var(--text); }
+.km-tag { display: inline-block; font-size: 12px; font-weight: 700; margin-bottom: 8px; color: #8fd19e; }
+.km.ok .km-tag { color: #e8c98a; } .km.leak .km-tag { color: #f08a8a; } .km.close .km-tag { color: #a9c4ec; }
+.km .km-hard, .km .km-root { color: var(--muted); }
+.km .km-verdict { font-weight: 600; }
+.km .km-next { border-top: 1px solid var(--line); padding-top: 10px; margin-top: 2px; }
+.km .co-ai { margin-left: 0; } .km .co-ai p { font-size: 15px; margin-bottom: 8px; } .km .km-more { margin-left: 0; }
+.co-all .co-size, .co-all .co-nums, .co-all .co-pattern, .co-all .co-hist, .co-all .co-tune, .co-all .cz-dis, .co-all .cz-disdone, .co-all .co-read { margin-left: 0 !important; }
+.km-foot .co-hist, .km-foot .cz-dis, .km-foot .cz-disdone { margin-left: 0; }
+.co-all { margin-top: 12px; text-align: left; } .co-all > summary { font-size: 14px; font-weight: 600; color: var(--accent); padding: 8px 0; min-height: 28px; }
+.co-nums { margin: 6px 0 0 32px !important; font-size: 12.5px; line-height: 1.4; }
+.co-step.tune .co-tag, .co-step .co-tag { white-space: nowrap; }
+.gl { text-decoration: underline dotted; text-decoration-thickness: 1.5px; text-underline-offset: 3px; text-decoration-color: color-mix(in srgb, currentColor 55%, transparent); cursor: pointer; -webkit-tap-highlight-color: transparent; }
+#gl-tip { position: fixed; z-index: 60; background: #f4ecdb; color: #2a2118; border-radius: 12px; padding: 10px 13px; box-shadow: 0 8px 30px #000a; text-align: left; }
+#gl-tip b { font-size: 14px; } #gl-tip p { font-size: 14px; line-height: 1.4; margin: 3px 0 0; color: #40342a; }
+#gl-tip.hidden { display: none; }
+.gl-list > summary { font-weight: 600; padding: 4px 0; } .gl-list p { font-size: 14px; line-height: 1.45; margin: 10px 0 0; } .gl-list b { display: block; }
+body.large .km p, body.large .km .co-ai p { font-size: 17px; } body.large #gl-tip p, body.large #gl-tip b { font-size: 16px; }

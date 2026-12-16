@@ -34,8 +34,12 @@ while (hands < N) {
       if (ev.type === 'win') cur.wins.push({ seat: ev.seat, amount: ev.amount, cat: ev.category });
       if (ev.type === 'hand_end') {
         cur.you = table.hole[0]?.slice(); cur.board = table.board.slice(); cur.end = ev.stacks.slice();
-        tracker.add(cur);
+        // tournament flavour for half the sessions: six players, two paid
+        if (sess % 2) cur.ctx = { mode: 'tourney', prizes: [4, 2], toNext: 3 };
         const r = cur.you ? reviewHand(cur, tracker) : null;
+        tracker.add(cur);
+        if (r?.moment) tracker.night.note(r.steps[r.moment.i], cur);
+        if (process.env.MOMENT && r?.moment && (!r.moment.small || process.env.MOMENT === 'all') && (!process.env.BAD || r.steps[r.moment.i].verdict === process.env.BAD)) console.log(`\n#${hands} ${r.moment.title} — ${r.moment.label}\n` + r.moment.paras.map(x => `  (${x.k}) ${x.text}`).join('\n') + (r.moment.next ? `\n  NEXT: ${r.moment.next}` : ''));
         if (r) { reviews++; steps += r.steps.length; }
         model.addHand(cur, r, { handNo: k + 1, think: [] });
         if (process.env.LINES && r && hands > 300) { for (const st of r.steps) if (st.history) lines.push(st.history); for (const x of r.personal ?? []) lines.push('* ' + x); }

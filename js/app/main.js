@@ -13,6 +13,7 @@ import { CoachTracker, reviewHand, tallyReview, sessionPatterns, cardTxt, isRout
 import { tablePatterns } from './opponents.js';
 import { YouModel } from './coachmodel.js';
 import { makeCoachUI } from './coachui.js';
+import { glossify, bindGlossary } from './glossary.js';
 import { rabbitOutcome, rabbitFee, apWantsRabbit, rabbitLine, rabbitBystander } from './rabbit.js';
 
 const $ = id => document.getElementById(id);
@@ -63,7 +64,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 window.addEventListener('pagehide', () => checkpoint());
 setInterval(() => { if (typeof sit !== 'undefined' && sit && ui?.busy) checkpoint(); }, 4000);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const VERSION = 'v2.27.1';
+const VERSION = 'v2.28.0';
 const READ_LABEL = { bluffs_big: 'bluff with big bets', always_stabs: 'bet whenever checked to', folds_to_pressure: 'fold under pressure', calls_everything: 'call everything', raise_means_monster: 'only raise with monsters', big_means_strong: 'bet big when strong', snap_is_weak: 'act fast when weak', tight_player: 'only play premium hands' };
 
 const game = new Game();
@@ -289,7 +290,7 @@ function startSitting(mode, cfg) {
     return;
   }
   sit.director.fmt = c => (mode === 'tourney' ? chipsFmt(c) : money(c));
-  ui = { coach: new CoachTracker(), session: new SessionTracker({ mode, label: mode === 'cash' ? cfg.label ?? '' : 'Level ' + (cfg.level ?? '') }), mode, potBase: 0, bets: {}, hands: [], logLines: [], handId: null, busy: false, leaveAfter: false, waiting: null, handOver: true, folded: new Set() };
+  ui = { coach: new CoachTracker().load(cfg.resume?.coach), session: new SessionTracker({ mode, label: mode === 'cash' ? cfg.label ?? '' : 'Level ' + (cfg.level ?? '') }), mode, potBase: 0, bets: {}, hands: [], logLines: [], handId: null, busy: false, leaveAfter: false, waiting: null, handOver: true, folded: new Set() };
   sit.table.listeners.push(ev => ui.queue.push(ev));
   ui.queue = [];
   try { coachModel.startSession({ mode, sid: log.sid }); } catch (e) { console.warn('coach session', e); }
@@ -545,7 +546,7 @@ async function animate(ev) {
   switch (ev.type) {
     case 'hand_start': {
       ui.handId = ev.hand; log.startHand(ev.hand); log.event(ev);
-      ui.cur = { events: [(({ history, view, ...l }) => l)(ev)], looks: Object.fromEntries(sit.aps.map((a, i) => [i + 1, a.char.look])), id: ev.hand, names: { ...ev.names }, you: sit.table.hole[0]?.slice(), shown: {}, wins: [], board: [], start: ev.stacks.slice() };
+      ui.cur = { events: [(({ history, view, ...l }) => l)(ev)], looks: Object.fromEntries(sit.aps.map((a, i) => [i + 1, a.char.look])), id: ev.hand, names: { ...ev.names }, you: sit.table.hole[0]?.slice(), shown: {}, wins: [], board: [], start: ev.stacks.slice(), ctx: handContext(ev) };
       ui.startStacks = ev.stacks.slice();
       $('you-label').className = 'you-label hidden';
       ui.explained = false; ui.runout = false; $('board').classList.remove('suspense'); ui.potBase = 0; $('board').innerHTML = ''; $('pot-amt').textContent = fmt(0); $('table-msg').textContent = ''; $('table-msg').classList.remove('why', 'light'); document.querySelectorAll('.cardf.dim, .cardf.used').forEach(c => c.classList.remove('dim', 'used'));
@@ -666,7 +667,7 @@ async function animate(ev) {
       break;
     }
     case 'hand_end':
-      if (ui.cur) { ui.cur.holes = Object.fromEntries(Object.entries(sit.table.hole || {}).map(([k, v]) => [k, v.slice()])); ui.cur.board = sit.table.board.slice(); ui.cur.end = ev.stacks.slice(); ui.hands.push(ui.cur); try { ui.session.add(ui.cur, ui.cur.events); } catch (e) { console.warn('recap', e); } try { ui.coach.add(ui.cur); ui.lastCoachHand = ui.cur; const r = ui.cur.you ? reviewHand(ui.cur, ui.coach) : null; ui.cur.review = r; if (r) tallyReview(ui.coach, r); ui.handCount = (ui.handCount ?? 0) + 1; coachModel.addHand(ui.cur, r, { handNo: ui.handCount, think: ui.cur.think ?? [] }); if (coachModel.d.tiltPlan && coachModel.justLostBig()) setTimeout(() => toast(`Big pot gone. Your plan: next 3 hands, strong hands only.`), 900); } catch (e) { console.warn('coach', e); } if (ui.hands.length > 40) ui.hands.shift(); ui.cur = null; }
+      if (ui.cur) { ui.cur.holes = Object.fromEntries(Object.entries(sit.table.hole || {}).map(([k, v]) => [k, v.slice()])); ui.cur.board = sit.table.board.slice(); ui.cur.end = ev.stacks.slice(); ui.hands.push(ui.cur); try { ui.session.add(ui.cur, ui.cur.events); } catch (e) { console.warn('recap', e); } try { ui.lastCoachHand = ui.cur; let r = null; try { r = ui.cur.you ? reviewHand(ui.cur, ui.coach) : null; } catch (e) { console.warn('review', e); } ui.cur.review = r; ui.coach.add(ui.cur); if (r) tallyReview(ui.coach, r); if (r?.moment) ui.coach.night.note(r.steps[r.moment.i], ui.cur); sit.coachNotes = () => ui?.coach?.toJSON(); ui.handCount = (ui.handCount ?? 0) + 1; coachModel.addHand(ui.cur, r, { handNo: ui.handCount, think: ui.cur.think ?? [] }); if (coachModel.d.tiltPlan && coachModel.justLostBig()) setTimeout(() => toast(`Big pot gone. Your plan: next 3 hands, strong hands only.`), 900); } catch (e) { console.warn('coach', e); } if (ui.hands.length > 40) ui.hands.shift(); ui.cur = null; }
       ui.handOver = true; ui.fast = false; $('ffwd').classList.add('hidden');
       if (sit.table.rabbit?.length) ui.rabbit = { hand: ev.hand, cards: sit.table.rabbit.slice(), board: ev.board.slice(), holes: Object.fromEntries(Object.entries(sit.table.hole || {}).map(([k, v]) => [k, v.slice()])), folded: new Set(ui.folded), taken: false, record: ui.hands[ui.hands.length - 1] };
       updateStacks(ev.stacks);
@@ -1017,32 +1018,40 @@ function showCoach(hand = ui?.lastCoachHand) {
   const r = hand?.review; if (!r) return;
   showReview(hand, r);
 }
+// what the coach needs to know about the game this hand was played in
+function handContext(ev) {
+  if (sit.mode !== 'tourney') return { mode: 'cash' };
+  return { mode: 'tourney', level: sit.level.level, prizes: sit.level.prizes, alive: ev.stacks.filter(x => x > 0).length,
+    toNext: game.settings.risingBlinds ? HANDS_PER_LEVEL - (sit.handsHere % HANDS_PER_LEVEL) : null };
+}
 function showReview(hand, r) {
   const cards = cs => cs.map(c => cardHTML(c)).join('');
   const icon = { good: '✓', tune: '✓', ok: '~', leak: '✗' }, label = { good: 'Correct', tune: 'Imprecise', ok: 'Mistake', leak: 'Costly mistake' };
   const net = (hand.end?.[0] ?? 0) - (hand.start?.[0] ?? 0);
-  const routine = r.steps.filter(isRoutine), real = r.steps.filter(st => !isRoutine(st));
+  const real = r.steps.filter(st => !isRoutine(st));
   const xtra = coachUI.reviewExtras(r, hand.rating);
-  const aiOn = coachUI.aiOn();
-  const stepHTML = st => `<div class="co-step ${st.verdict}">
-      <div class="co-head"><span class="co-ic">${icon[st.verdict]}</span><div><div class="co-verb">${esc(st.verb)}</div><div class="co-title">${esc(st.title)} <span class="co-tag">${xtra.close(st) ? 'Small mistake' : st.verdict === 'tune' && st.sizing?.off && !(st.tune ?? []).length ? 'Size off' : label[st.verdict]}</span></div></div></div>
-      ${aiOn && coachUI.aiWorthy(st) ? coachUI.aiSlot(hand, r.steps.indexOf(st)) + '<details class="co-more"><summary>Full breakdown</summary>' : ''}<p class="co-why">${esc(st.why)}</p>${st.idea && !xtra.small(st) && (st.show?.idea ?? true) ? `<p class="co-idea"><b>The idea:</b> ${esc(st.idea)}</p>` : ''}${st.pattern && (st.show?.pattern ?? true) ? `<p class="co-pattern">🧭 <b>Your game:</b> ${esc(st.pattern)}</p>` : ''}${st.opp && (st.show?.opp ?? true) ? `<div class="co-size co-opp ${st.opp.fits ? 'ok' : 'off'}"><div class="co-size-h">👥 Who you're up against: <b>${esc(st.opp.label)}</b></div>${st.opp.text.split('\n\n').map(p => `<p>${esc(p)}</p>`).join('')}</div>` : ''}${st.line && (st.show?.line ?? true) ? `<div class="co-size co-line ${st.line.fits === false ? 'off' : 'ok'}"><div class="co-size-h">🧵 How this fits your line: <b>${esc(st.line.label)}</b></div>${st.line.text.split('\n\n').map(p => `<p>${esc(p)}</p>`).join('')}</div>` : ''}${st.push && (st.show?.push ?? true) ? `<div class="co-size co-push ${st.push.fits ? 'ok' : 'off'}"><div class="co-size-h">⚔️ Push or hold back: <b>${esc(st.push.label)}</b></div>${st.push.text.split('\n\n').map(p => `<p>${esc(p)}</p>`).join('')}</div>` : ''}${st.sizing ? `<div class="co-size ${st.sizing.off ? 'off' : 'ok'}"><div class="co-size-h">📏 The size: <b>${esc(st.sizing.label)}</b></div>${st.sizing.text.split('\n\n').filter(p => (st.show?.sizePurpose ?? true) || p !== st.sizing.purpose).map(p => `<p>${esc(p)}</p>`).join('')}</div>` : ''}${(st.tune ?? []).map(t => `<p class="co-tune">💡 ${esc(t)}</p>`).join('')}${xtra.step(st)}${st.read ? `<p class="co-read">${esc(st.read)}</p>` : ''}
-      <details class="co-math"${coachModel.d.prefs.detail === 'short' ? '' : ' open'}><summary>The numbers</summary><p>${esc(st.math)}</p></details>${aiOn && coachUI.aiWorthy(st) ? '</details>' : ''}</div>`;
-  // bandwidth feedback: smaller notes tucked away once you're experienced (or on Short)
-  const big = real.filter(st => !xtra.small(st)), small = real.filter(st => xtra.small(st));
-  const steps = (big.length ? big : small).map(stepHTML).join('') + (big.length && small.length ? `<details class="co-small"><summary>${small.length} smaller note${small.length === 1 ? '' : 's'}</summary>${small.map(stepHTML).join('')}</details>` : '');
-  const sum = r.summary, pats = [...sessionPatterns(ui.coach), ...tablePatterns(ui.coach, Object.values(hand.names ?? {}))];
-  const routineTxt = routine.length && real.length ? `<p class="co-routine">${routine.map(st => esc(st.why)).join(' ')}</p>` : '';
-  const outcome = describeShown(hand);
-  modal(`<button class="modal-x" data-act="close" aria-label="Close">✕</button><div class="eyebrow">Coach · hand #${hand.id} · ${net > 0 ? `won ${fmt(net)}` : net < 0 ? `lost ${fmt(-net)}` : 'even'}</div><h2>${esc(sum.grade ?? 'Your hand')}</h2>
+  const M = r.moment, key = M ? r.steps[M.i] : null, ai = !!key && coachUI.aiOn() && !M.small;
+  const box = (cls, ok, head, text) => `<div class="co-size ${cls} ${ok ? 'ok' : 'off'}"><div class="co-size-h">${head}</div>${text.split('\n\n').map(p => `<p>${esc(p)}</p>`).join('')}</div>`;
+  const stepHTML = st => `<div class="co-step ${st.verdict}" data-gl-scope>
+      <div class="co-head"><span class="co-ic">${icon[st.verdict]}</span><div><div class="co-verb">${esc(st.verb)}</div><div class="co-title">${esc(st.title)} <span class="co-tag">${st.close ? 'Close' : xtra.close(st) ? 'Small mistake' : st.verdict === 'tune' && st.sizing?.off && !(st.tune ?? []).length ? 'Size off' : label[st.verdict]}</span></div></div></div>
+      <p class="co-why">${esc(st.why)}</p>${st.idea && (st.show?.idea ?? true) ? `<p class="co-idea"><b>The idea:</b> ${esc(st.idea)}</p>` : ''}${st.pattern && (st.show?.pattern ?? true) ? `<p class="co-pattern">🧭 <b>Your game:</b> ${esc(st.pattern)}</p>` : ''}${st.opp && (st.show?.opp ?? true) ? box('co-opp', st.opp.fits, `👥 Who you're up against: <b>${esc(st.opp.label)}</b>`, st.opp.text) : ''}${st.line && (st.show?.line ?? true) ? box('co-line', st.line.fits !== false, `🧵 How this fits what you did earlier: <b>${esc(st.line.label)}</b>`, st.line.text) : ''}${st.push && (st.show?.push ?? true) ? box('co-push', st.push.fits, `⚔️ Push or hold back: <b>${esc(st.push.label)}</b>`, st.push.text) : ''}${st.sizing ? box('', !st.sizing.off, `📏 The size: <b>${esc(st.sizing.label)}</b>`, st.sizing.text) : ''}${(st.tune ?? []).map(t => `<p class="co-tune">💡 ${esc(t)}</p>`).join('')}${st === key ? '' : xtra.step(st)}${st.read ? `<p class="co-read">${esc(st.read)}</p>` : ''}
+      <p class="co-nums">${esc(st.math)}</p></div>`;
+  const paras = M ? M.paras.map(x => `<p class="km-${x.k}">${esc(x.text)}</p>`).join('') + (M.next ? `<p class="km-next"><b>Next time:</b> ${esc(M.next)}</p>` : '') : '';
+  const keyCard = M ? `<div class="km ${M.tone}" data-gl-scope><span class="km-tag">${esc(M.label)}</span>
+      ${ai ? `${coachUI.aiSlot(hand, M.i)}<details class="co-more km-more"><summary>The coach's own notes</summary>${paras}</details>` : paras}
+      <div class="km-foot">${xtra.step(key)}</div></div>` : '';
+  const pats = [...sessionPatterns(ui.coach), ...tablePatterns(ui.coach, Object.values(hand.names ?? {}))];
+  const outcome = describeShown(hand), steps = real.length ? real : r.steps;
+  modal(`<button class="modal-x" data-act="close" aria-label="Close">✕</button><div class="eyebrow">Coach · hand #${hand.id} · ${net > 0 ? `won ${fmt(net)}` : net < 0 ? `lost ${fmt(-net)}` : 'even'}</div><h2>${esc(M?.title ?? r.summary.grade ?? 'Your hand')}</h2>
     <div class="co-cards"><span class="co-lbl">You</span>${cards(hand.you)}${hand.board?.length ? `<span class="co-lbl">Board</span>${cards(hand.board)}` : ''}</div>
-    ${xtra.top}${sum.line && !real.length ? `<p class="co-why" style="margin-left:0">${esc(sum.line)}</p>` : ''}
-    <div class="co-list">${steps}</div>${routineTxt}
-    ${outcome ? `<p class="co-outcome">${esc(outcome)}</p>` : ''}
-    ${sum.best || sum.leak ? `<div class="co-sum">${sum.leak ? `<div><b>Biggest mistake:</b> ${esc(sum.leak)}</div>` : ''}${sum.best ? `<div><b>Done right:</b> ${esc(sum.best)}</div>` : ''}${sum.tip ? `<div class="co-tip">💡 ${esc(sum.tip)}</div>` : ''}</div>` : ''}
-    ${pats.length ? `<div class="co-night"><div class="eyebrow">Tonight so far</div>${pats.map(x => `<p>${esc(x)}</p>`).join('')}</div>` : ''}
+    ${keyCard || (r.summary.line ? `<p class="co-why" style="margin-left:0">${esc(r.summary.line)}</p>` : '')}
+    ${outcome ? `<p class="co-outcome">${esc(outcome)}</p>` : ''}${xtra.top}
+    ${M && steps.length ? `<details class="co-all"${coachModel.d.prefs.detail === 'full' ? ' open' : ''}><summary>${steps.length === 1 ? 'Full breakdown' : `Every decision in this hand (${steps.length})`}</summary><div class="co-list">${steps.map(stepHTML).join('')}</div></details>` : ''}
+    ${pats.length ? `<div class="co-night" data-gl-scope><div class="eyebrow">Tonight so far</div>${pats.map(x => `<p>${esc(x)}</p>`).join('')}</div>` : ''}
     <button class="btn primary wide" data-act="close" style="margin-top:12px">Got it</button>${coachModel.d.focus ? '' : coachModel.focusCandidates().length ? '<button class="btn ghost wide" data-act="pick">Pick something to work on</button>' : ''}`, { pick: () => coachUI.pickFocus() });
-  if (aiOn) coachUI.fillAI(hand, r);
+  glossify($('modal-card')); $('modal-card').scrollTop = 0;
+  if (!game.s.glossHinted && document.querySelector('#modal-card .gl')) { game.s.glossHinted = true; game.save(); toast('Tap any dotted word to see what it means'); }
+  if (ai) coachUI.fillAI(hand, r);
 }
 // cash: you busted everyone who sat down tonight and nobody is left to come in
 function cleanedOut() {
@@ -1184,12 +1193,12 @@ function buildCoachUI() {
     getAPs: () => game.s.roster.filter(r => r.models || r.memory).map(r => { try { return game.apFromRecord(r, null); } catch { return null; } }).filter(Boolean),
     onChange: () => { if (!$('tab-coach').classList.contains('hidden')) renderCoachTab(); renderCoachBadge(); } });
 }
-function renderCoachTab() { try { coachUI.renderTab($('coach-body')); } catch (e) { console.warn('coach tab', e); $('coach-body').innerHTML = '<p class="hint">The coach hit a snag. Please flag it from the table log.</p>'; } renderCoachBadge(); }
+function renderCoachTab() { try { coachUI.renderTab($('coach-body')); glossify($('coach-body')); } catch (e) { console.warn('coach tab', e); $('coach-body').innerHTML = '<p class="hint">The coach hit a snag. Please flag it from the table log.</p>'; } renderCoachBadge(); }
 function renderCoachBadge() { const n = coachModel.readySpots().length; const t = document.querySelector('.tab[data-tab="coach"]'); if (t) t.classList.toggle('has-dot', n > 0); }
 coachUI = buildCoachUI();
 
 // ======================================================================= boot
-bindLobby(); bindControls(); renderLobby(); renderCoachBadge(); artReady.then(() => { if (!sit) renderLobby(); });
+bindGlossary(); bindLobby(); bindControls(); renderLobby(); renderCoachBadge(); artReady.then(() => { if (!sit) renderLobby(); });
 setSound(game.settings.sound !== false); setHaptics(game.settings.haptics === true);
 for (const evn of ['touchstart', 'pointerdown']) document.addEventListener(evn, unlockAudio, { once: true, passive: true });
 if (game.s.current) {

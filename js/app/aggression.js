@@ -14,7 +14,7 @@ const cap = s => s[0].toUpperCase() + s.slice(1);
 const list = xs => xs.length <= 1 ? (xs[0] ?? '') : xs.slice(0, -1).join(', ') + ' and ' + xs.at(-1);
 
 export function pressureLens(x) {
-  const { pre, action, pot, toCall, bb, eq, opps, foldRates, lastToAct, checkedTo, initiative, tex, street, outs, behind, late, blind, p, limpers, raisedPre, allin, names } = x;
+  const { pre, action, pot, toCall, bb, eq, opps, foldRates, lastToAct, checkedTo, initiative, seenFold, tex, street, outs, behind, late, blind, p, limpers, raisedPre, allin, names } = x;
   const aggressive = action === 'bet' || action === 'raise';
   const youDid = aggressive ? 'aggressive' : 'passive';
   const pros = [], cons = [];
@@ -34,23 +34,21 @@ export function pressureLens(x) {
     if (behind.length <= 2) pros.push(`only ${behind.length === 1 ? 'one player was' : 'the two blinds were'} left to act`);
     const tight = behind.filter(b => b.vpip < .3), loose = behind.filter(b => b.vpip > .45);
     if (tight.length) pros.push(`${list(tight.map(b => b.name))} ${tight.length > 1 ? 'play' : 'plays'} few hands (${tight.map(b => pctTxt(b.vpip)).join(', ')} tonight), so they usually fold`);
-    if (loose.length) cons.push(`${list(loose.map(b => b.name))} ${loose.length > 1 ? 'play' : 'plays'} lots of hands (${loose.map(b => pctTxt(b.vpip)).join(', ')}) and will often call or come over the top`);
+    if (loose.length) cons.push(`${list(loose.map(b => b.name))} ${loose.length > 1 ? 'play' : 'plays'} lots of hands (${loose.map(b => pctTxt(b.vpip)).join(', ')}) and will often call or raise you back`);
     if (late) pros.push('you were in a late seat, so if called you\'d act last after the flop');
     if (blind) cons.push('from the small blind you\'ll act first after the flop if called');
   } else {
     if (eq >= .62 || allin) return null;          // value territory: the value-bet checks handle it
     const facing = toCall > 0;
     let base = foldRates.reduce((a, f) => a * f, 1);
-    if (!facing && checkedTo && opps.length === 1) { base += .1; pros.push(`${opps[0]} checked to you, which usually means a weak or medium hand`); }
-    if (initiative && !facing) { base += .07; pros.push('you raised before the flop, so a bet tells a believable story of a strong hand'); }
-    if ((tex.flushPossible || tex.paired || tex.straightPossible) && initiative) base += .04;
-    if (facing) { base *= .6; cons.push(`${opps.length === 1 ? opps[0] : 'someone'} already bet, which shows some interest — players fold much less to a raise after betting themselves`); }
-    if (street === 'river' && !facing) base -= .03;
+    if (!facing && checkedTo && opps.length === 1) { pros.push(`${opps[0]} checked to you, which usually means a weak or medium hand`); }
+    if (initiative && !facing) { pros.push('you raised before the flop, so a bet tells a believable story of a strong hand'); }
+    if (facing) { base *= .85; cons.push(`${opps.length === 1 ? opps[0] : 'someone'} already bet, which shows some interest — players fold much less to a raise after betting themselves`); }
     fe = clamp(base, .02, .88);
-    const foldersTxt = opps.length === 1 ? `${opps[0]} has folded to bets ${pctTxt(foldRates[0])} of the time tonight` : null;
-    if (opps.length === 1) (foldRates[0] >= .5 ? pros : foldRates[0] <= .35 ? cons : pros).push(foldersTxt);
+    const sf = opps.length === 1 ? seenFold?.[0] : null;
+    if (opps.length === 1) { if (sf && (sf.rate >= .5 || sf.rate <= .3)) (sf.rate >= .5 ? pros : cons).push(`${opps[0]} has folded to ${sf.k} of ${sf.n} bets tonight`); else if (foldRates[0] >= .5 || foldRates[0] <= .3) (foldRates[0] >= .5 ? pros : cons).push(`judging by how ${opps[0]} played the hand, they ${foldRates[0] >= .5 ? 'probably had little' : 'probably had something worth calling with'}`); }
     else cons.push(`there were ${opps.length} players still in — a bet only works if every one of them folds, which is much rarer`);
-    if (lastToAct) pros.push('you were last to act, so you\'d see what they did before every decision'); else cons.push('you were out of position — acting first makes it harder to follow through on later streets');
+    if (lastToAct) pros.push('you were last to act, so you\'d see what they did before every decision'); else cons.push('you had to act first, which makes it harder to follow through in later rounds');
     if (outs >= 8 && street !== 'river') pros.push(`you had ${outs} cards to improve, so even when called you can still win`);
     else if (eq < .2) cons.push(`when called, your hand would rarely win (${oneIn(eq)})`);
     const k = lastToAct ? .95 : .8;              // how much of your equity you actually realise
@@ -81,7 +79,7 @@ export function pressureLens(x) {
   if (diff >= 0) { if (forTxt) why.push(forTxt); if (agTxt && C2.length) why.push(agTxt); } else { if (agTxt) why.push(agTxt); if (forTxt) why.push(forTxt); }
   paras.push(why.join(' '));
   const needFold = pre ? null : (toCall > 0 ? null : .66 / 1.66);
-  paras.push(`${cap(betDesc)} would win right away ${oneIn(fe)} (${pctTxt(fe)})${needFold && fe > .15 ? `; on its own it needs to work ${pctTxt(needFold)} of the time` : ''}${!pre && outs >= 8 && street !== 'river' && fe > .15 ? ', less counting your outs' : ''}.`);
+  paras.push(`${cap(betDesc)} would win right away ${oneIn(fe)} (${pctTxt(fe)})${needFold && fe > .15 ? `; on its own it needs to work ${pctTxt(needFold)} of the time` : ''}${!pre && outs >= 8 && street !== 'river' && fe > .15 ? ', and you don\'t need that many folds when your draw can still come in' : ''}.`);
   const amt = Math.abs(diff) < 1 ? 'a little' : `roughly ${Math.abs(diff).toFixed(Math.abs(diff) < 3 ? 1 : 0)} big blinds`;
   const did = { fold: 'folded', check: 'checked', call: 'called', bet: 'bet', raise: 'raised' }[action] ?? action;
   let label;

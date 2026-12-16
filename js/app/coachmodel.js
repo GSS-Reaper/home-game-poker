@@ -24,7 +24,7 @@ const DAY = 864e5;
 // ------------------------------------------------------------------ topics: the leak families the coach can focus on
 // opp: does this decision count as a chance to get this right?  err: which mistake kinds count against it
 export const TOPICS = {
-  strong_pre: { level: 1, title: 'Not raising your best hands', verb: 'played a premium hand too softly',
+  strong_pre: { level: 1, title: 'Not raising your best hands', verb: 'played a top hand too softly',
     good: 'You raise your best starting hands', opp: s => s.ctx.pre && s.ctx.p >= .8 && !s.ctx.bbCheck,
     err: k => k === 'fold_strong_pre' || k === 'limp_strong' || k === 'flat_premium',
     plan: 'If I have a big pair, ace-king or ace-queen, then I raise — and re-raise if someone raised first.',
@@ -32,14 +32,14 @@ export const TOPICS = {
   loose_vs_raise: { level: 1, title: 'Calling raises with weak hands', verb: 'called a raise with a hand that usually loses',
     good: 'You let go of weak hands when someone raises', opp: s => s.ctx.pre && s.ctx.facingRaise,
     err: k => k === 'call_loose_pre' || k === 'call_dominated',
-    plan: 'If someone has raised and my hand isn\'t a pair, a suited ace or two big cards, then I fold.',
+    plan: 'If someone has raised and my hand isn\'t a pair, an ace with a card of the same suit, or two big cards, then I fold.',
     ask: 'When this hand hits, how often does the raiser have the same card with a better partner?' },
-  loose_open: { level: 1, title: 'Limping and loose raises', verb: 'limped or raised a hand that should fold',
+  loose_open: { level: 1, title: 'Just calling, and loose raises', verb: 'just called or raised with a hand that should fold',
     good: 'You open the pot with the right hands', opp: s => s.ctx.pre && !s.ctx.facingRaise && !s.ctx.bbCheck && s.ctx.p < .8,
     err: k => k === 'limp_weak' || k === 'raise_loose_pre' || k === 'sb_complete' || k === 'limp_ok',
     plan: 'If nobody has raised, then I raise or fold — no just calling — and save weaker raises for the last two seats.',
     ask: 'If this isn\'t worth a raise, what is it worth?' },
-  price_calls: { level: 2, title: 'Calling bets without the odds', verb: 'called a bet without the price',
+  price_calls: { level: 2, title: 'Calling bets at too high a price', verb: 'called a bet that cost too much',
     good: 'You check the price before calling', opp: s => !s.ctx.pre && s.ctx.facing && !s.ctx.river,
     err: k => k === 'call_no_odds',
     plan: 'If I face a bet, then before calling I compare how often I need to win (half the pot → 1 in 4, the whole pot → 1 in 3) with how often I will.',
@@ -67,7 +67,7 @@ export const TOPICS = {
   bet_sizing: { level: 2, title: 'Bet sizes that don\'t fit the job', verb: 'chose a bet size that didn\'t fit what the bet was for',
     good: 'You size your bets well', opp: s => !!s.sizing && !/^All-in/.test(s.sizing.label ?? ''),
     err: () => false,                     // counted separately: a well-chosen bet can still be the wrong size
-    plan: 'Before I bet, I ask what the bet is for. Value: the biggest size a worse hand will still call. Bluff: the smallest size that tells the story.',
+    plan: 'Before I bet, I ask what the bet is for. With a strong hand: the biggest size a worse hand will still call. Bluffing: the smallest size that tells the story.',
     ask: 'What is this bet for — getting called by worse, or getting a fold — and what size does that job best?' },
   missed_pressure: { level: 3, title: 'Not pushing when the pot is there to take', verb: 'checked or folded in a spot where a bet would usually have won the pot',
     good: 'You take pots when they\'re there for the taking', opp: s => s.push?.call === 'push',
@@ -90,8 +90,8 @@ TOPICS.adjusting = { level: 3, title: 'Not adjusting to how others play', verb: 
   ask: 'What has this player been doing all night, and what does that make their bet mean?' };
 // "where you've been" phrases for each topic, used when a review connects a decision to your overall pattern
 const SPOT_WORDS = {
-  strong_pre: ['premium starting hands', 'played it too softly'], loose_vs_raise: ['times you faced a raise before the flop', 'called with a hand that usually loses'],
-  loose_open: ['hands nobody had raised yet', 'limped or raised a hand that should have been folded'], price_calls: ['bets you faced before the river', 'called without the price'],
+  strong_pre: ['top starting hands', 'played it too softly'], loose_vs_raise: ['times you faced a raise before the flop', 'called with a hand that usually loses'],
+  loose_open: ['hands nobody had raised yet', 'just called or raised with a hand that should have been folded'], price_calls: ['bets you faced before the river', 'called when it cost too much'],
   river_payoffs: ['river bets you faced', 'paid off with a hand that was usually beaten'], overfolding: ['bets you faced', 'folded when the price was good enough to call'],
   missed_value: ['strong hands after the flop', 'checked or just called instead of betting'], bad_bluffs: ['bets without a real hand', 'bluffed someone who wasn\'t going to fold'],
   bet_sizing: ['bets and raises', 'picked a size that didn\'t fit the job'], missed_pressure: ['spots where a bet would likely have taken the pot', 'checked or folded instead of betting'],
@@ -110,18 +110,18 @@ const weightOf = (v, kind) => v === 'leak' ? 1 : v === 'ok' ? .5 : SOFT_ERR.has(
 export const BANDS = {
   vpip: { lo: .20, hi: .30, label: 'Hands you play', min: 30 },
   pfr: { lo: .14, hi: .24, label: 'Hands you raise before the flop', min: 30 },
-  limp: { lo: 0, hi: .06, label: 'Limping (just calling the big blind)', min: 30, of: 'limpOpp' },
+  limp: { lo: 0, hi: .06, label: 'Just calling the big blind', min: 30, of: 'limpOpp' },
   threebet: { lo: .05, hi: .14, label: 'Re-raising when someone raised', min: 25, of: 'raiseFaced' },
   af: { lo: 1.5, hi: 3.5, label: 'Bets and raises per call after the flop', min: 25, ratio: true },
-  cbet: { lo: .45, hi: .75, label: 'Following up a pre-flop raise with a flop bet', min: 12, of: 'cbetOpp' },
+  cbet: { lo: .45, hi: .75, label: 'Following up a raise with a bet on the flop', min: 12, of: 'cbetOpp' },
   foldToBet: { lo: .35, hi: .55, label: 'Folding when someone bets after the flop', min: 15, of: 'facedBet' },
-  wtsd: { lo: .24, hi: .34, label: 'Going to showdown after seeing the flop', min: 20, of: 'sawFlop' },
+  wtsd: { lo: .24, hi: .34, label: 'Staying to the end after seeing the flop', min: 20, of: 'sawFlop' },
 };
 
 // stat patterns that are leaks in their own right; cost = rough BB/100 per percentage point outside the solid range (est.)
 const PATTERNS = [
   { key: 'too_loose', stat: 'vpip', dir: 'high', topics: ['loose_open', 'loose_vs_raise'], title: 'Playing too many hands', cost: 1 },
-  { key: 'limping', stat: 'limp', dir: 'high', topics: ['loose_open'], title: 'Limping into pots', cost: .1 },
+  { key: 'limping', stat: 'limp', dir: 'high', topics: ['loose_open'], title: 'Just calling instead of raising', cost: .1 },
   { key: 'passive', stat: 'af', dir: 'low', topics: ['missed_value'], title: 'Calling instead of betting', cost: 3 },
   { key: 'sticky', stat: 'foldToBet', dir: 'low', topics: ['price_calls', 'river_payoffs'], title: 'Calling too many bets', cost: .2 },
   { key: 'weak_fold', stat: 'foldToBet', dir: 'high', topics: ['overfolding'], title: 'Folding too often to bets', cost: .2 },
@@ -140,7 +140,8 @@ function fresh() {
 // round 6 additions (kept outside fresh() so older saved models pick them up too)
 function upgrade(d) {
   d.prefs ??= { detail: 'full', ask: false, skips: 0 };
-  if (!d.prefs.v4) { d.prefs.detail = 'full'; d.prefs.ask = false; d.prefs.v4 = 1; }   // player feedback: no ask-first, explain fully
+  if (!d.prefs.v4) { d.prefs.detail = 'full'; d.prefs.ask = false; d.prefs.v4 = 1; }
+  if (!d.prefs.v5) { d.prefs.detail = 'short'; d.prefs.v5 = 1; }   // v2.28: reviews lead with the key decision, the full breakdown opens on tap   // player feedback: no ask-first, explain fully
   d.sizes ??= {};                                                                  // your bet sizes by purpose (value, thin, semi, bluff, preflop)
   d.calib ??= { self: { n: 0, match: 0, over: 0, under: 0 }, sure: { n: 0, right: 0 }, unsure: { n: 0, right: 0 } };   // rule 209
   d.prac ??= [];                                                                  // last 20 practice answers (1 right / 0 wrong), rule 215
@@ -361,7 +362,7 @@ export class YouModel {
         const relapsing = retired && !d.relapse[errT] && rec.length >= 6 && miss >= 3 && r.lastErrAt > retired.at;
         if (relapsing) { d.relapse[errT] = Date.now(); line = `You fixed this one before (“${TOPICS[errT].title.toLowerCase()}”), and it's creeping back: ${miss} of your last ${rec.length} chances went wrong. Worth making it your focus again.`; }
         else if (d.focus?.topic === errT) line = `This is your focus: “${TOPICS[errT].plan}”${rec.length >= 4 ? ` (${rec.length - miss} of your last ${rec.length} right)` : ''}`;
-        else if (errT === 'river_payoffs' && d.stats.riverBigCall >= 4 && milestone) line = `Your calls of big river bets so far: you won ${d.stats.riverBigCallWon} of ${d.stats.riverBigCall}. A pot-sized bet needs you to win about 1 in 3.`;
+        else if (errT === 'river_payoffs' && d.stats.riverBigCall >= 4 && milestone) line = `Your calls of big river bets so far: you won ${d.stats.riverBigCallWon} of ${d.stats.riverBigCall}. A bet the size of the pot needs you to win about 1 in 3.`;
         else if (milestone) {
           const top = !d.focus && this.topLeaks(3).some(l => l.topic === errT);
           line = `Pattern: you've ${TOPICS[errT].verb} ${r.nErr} times now${r.cost >= 5 ? `, about ${Math.round(r.cost)} big blinds in all (rough)` : ''}.${top ? ' It\'s one of your costliest habits; the Coach tab can make it your focus.' : ''}`;
@@ -381,7 +382,7 @@ export class YouModel {
       lines.push(`This came ${since} hand${since === 1 ? '' : 's'} after you lost ${Math.round(this.sess?.lastLoss ?? BIG_LOSS_BB)} big blinds.${t?.looser ? ` After big losses you play ${pct(t.afterVpip)} of hands, against ${pct(t.baseVpip)} normally.` : ''}`);
     }
     // resulting: when the result and the decisions disagree
-    if (net <= -10 && handErr === 0 && review.steps.some(st => st.ctx && !st.ctx.bbCheck && st.kind !== 'fold_pre')) lines.push(`You lost ${Math.round(-net)} big blinds, but the decisions were correct. The loss was variance; judge the decisions, not the result.`);
+    if (net <= -10 && handErr === 0 && review.steps.some(st => st.ctx && !st.ctx.bbCheck && st.kind !== 'fold_pre')) lines.push(`You lost ${Math.round(-net)} big blinds, but the decisions were correct. That was bad luck; judge the decisions, not the result.`);
     else if (net >= 10 && handCostly && handCostly.cost >= 1 && handCostly.verdict === 'leak') lines.push(`You won this pot, but “${handCostly.title.toLowerCase()}” loses over time. It worked this time; don't let the win teach you the wrong lesson.`);
     // every decision worth talking about gets connected to your overall play
     for (const st of review.steps) if (st.ctx && !((st.kind === 'fold_pre' || st.kind === 'check_bb') && st.verdict === 'good')) st.pattern = this.patternFor(st);
@@ -417,7 +418,7 @@ export class YouModel {
     const half = Math.floor(n / 2), early = rec.slice(0, half).filter(x => !x).length / Math.max(1, half), late = rec.slice(half).filter(x => !x).length / Math.max(1, n - half);
     const trend = n >= 10 ? (late > early + .15 ? ' — and more often lately' : late < early - .15 ? ', though less often than before' : '') : '';
     const lk = this.leaks(), rank = lk.findIndex(l => l.topic === t);
-    const costTxt = rank >= 0 && rank < 3 ? ` It's ${['your costliest', 'your second-costliest', 'your third-costliest'][rank]} leak right now (about ${Math.round(lk[rank].per100)} BB per 100 hands, rough).` : '';
+    const costTxt = rank >= 0 && rank < 3 ? ` It's ${['your costliest', 'your second-costliest', 'your third-costliest'][rank]} money-loser right now (about ${Math.round(lk[rank].per100)} big blinds per 100 hands, rough).` : '';
     const [noun, missV] = SPOT_WORDS[t] ?? ['spots like this', 'got it wrong'];
     let out;
     if (missedHere(t)) {
@@ -440,7 +441,7 @@ export class YouModel {
     }
     if (st.sizing) {
       const z = this.d.sizes?.[st.sizing.intent + (st.sizing.unit === 'x' ? '_raise' : '')];
-      if (z && z.n >= 6 && (z.avg < z.lo * .85 || z.avg > z.hi * 1.25)) return `Your ${{ value: 'value bets', thin: 'bets with medium hands', semi: 'semi-bluffs', bluff: 'bluffs', preflop: 'raises' }[st.sizing.intent] ?? 'bets'} have been running ${z.avg < z.lo ? 'small' : 'big'} in general (${z.unit === 'pot' ? pct(z.avg) + ' of the pot' : z.unit === 'x' ? z.avg.toFixed(1) + '×' : z.avg.toFixed(1) + ' BB'} on average over ${z.n}).`;
+      if (z && z.n >= 6 && (z.avg < z.lo * .85 || z.avg > z.hi * 1.25)) return `Your ${{ value: 'bets with strong hands', thin: 'bets with medium hands', semi: 'bets with draws', bluff: 'bluffs', preflop: 'raises' }[st.sizing.intent] ?? 'bets'} have been running ${z.avg < z.lo ? 'small' : 'big'} in general (${z.unit === 'pot' ? pct(z.avg) + ' of the pot' : z.unit === 'x' ? z.avg.toFixed(1) + '×' : z.avg.toFixed(1) + ' big blinds'} on average over ${z.n}).`;
     }
     return null;
   }
@@ -473,12 +474,12 @@ export class YouModel {
     const variants = [[z.lo * .4, z.lo * .7, m], [z.lo * .6, m, z.hi * 1.5], [m, z.hi * 1.45, z.hi * 2]];
     let vals = variants[Math.floor(Math.random() * 3)];
     if (vals[0] < minV || vals[1] - vals[0] < minV * .3) vals = variants[2];
-    const lab = v => z.unit === 'pot' ? `${Math.round(v * 100)}% of the pot (${+(v * sp.pot / bb).toFixed(1)} BB)` : z.unit === 'x' ? `${v.toFixed(1)}× their bet` : `${v.toFixed(1)} BB`;
+    const lab = v => z.unit === 'pot' ? `${Math.round(v * 100)}% of the pot (${+(v * sp.pot / bb).toFixed(1)} big blinds)` : z.unit === 'x' ? `${v.toFixed(1)}× their bet` : `${v.toFixed(1)} big blinds`;
     const ids = ['size_a', 'size_b', 'size_c'];
     const sizeOpts = Object.fromEntries(ids.map((k, i) => [k, lab(vals[i])]));
     const answer = ids[vals.indexOf(m)];
     const shown = Object.entries(hand.shown || {}).filter(([s, x]) => +s !== 0 && x.cards).map(([s, x]) => ({ name: hand.names?.[s], cards: x.cards }));
-    const intentQ = { value: 'You\'re betting for value.', thin: 'You\'re betting a decent hand.', semi: 'You\'re semi-bluffing with a draw.', bluff: 'You\'re bluffing.', preflop: 'You\'re raising.' }[z.intent] ?? '';
+    const intentQ = { value: 'You\'re betting a strong hand.', thin: 'You\'re betting a decent hand.', semi: 'You\'re betting with a draw.', bluff: 'You\'re bluffing.', preflop: 'You\'re raising.' }[z.intent] ?? '';
     this.d.spots.push({ id: id + 's', at: Date.now(), topic: 'bet_sizing', kind: 'sizing', verdict: 'ok', title: `you ${st.did === 'raise' && z.unit !== 'pot' ? 'raised to' : 'bet'} ${lab(z.frac)} — ${z.label.toLowerCase()}`,
       why: z.text.split('\n\n').slice(1).join(' '), tip: null, did: st.did, answer, spot: { ...sp, opts: ids, sizeOpts, sizeQ: intentQ }, netBB: Math.round(net), shown,
       box: 0, stab: 0, due: Date.now() + 3600e3, seen: 0, right: 0 });
@@ -704,10 +705,10 @@ export class YouModel {
     const v = S.vpip / S.dealt, ratio = S.vpip ? S.pfr / S.vpip : 0, af = S.callPost ? S.aggPost / S.callPost : S.aggPost;
     const loose = v > .32, tight = v < .18, passive = ratio < .5 || af < 1.2;
     const name = (loose ? 'Loose' : tight ? 'Tight' : 'Medium') + (passive ? ' and passive' : ' and aggressive');
-    const gloss = loose && passive ? 'You play lots of hands and mostly call — the classic "calling station". The fix is fewer hands, played more aggressively.'
-      : loose ? 'You play lots of hands and push hard. That works against timid players but costs you against callers.'
-      : tight && passive ? 'You wait for good hands, then play them cautiously. You can win more by betting the good ones harder and stealing a little.'
-      : tight ? 'You play few hands and play them hard — a solid base. Look for chances to steal more from the last two seats.'
+    const gloss = loose && passive ? 'You play lots of hands and mostly call . The fix is fewer hands, played more aggressively.'
+      : loose ? 'You play lots of hands and push hard. That works against timid players but costs you against people who call.'
+      : tight && passive ? 'You wait for good hands, then play them cautiously. You can win more by betting the good ones harder and raising more often when few players are left.'
+      : tight ? 'You play few hands and play them hard — a solid base. Raise a little more often from the last two seats.'
       : passive ? 'You play a sensible number of hands but call more than you bet. Betting your good hands is the next step.'
       : 'A balanced style: a sensible number of hands, played with aggression.';
     return { name, gloss, vpip: v, pfr: S.pfr / S.dealt, hands: S.dealt };
@@ -756,10 +757,10 @@ export class YouModel {
       raise_means_monster: () => `${S.postRaisesStrong} of your ${S.postRaises} raises after the flop were with a strong hand`,
     };
     const advice = {
-      tight_player: 'They\'ll fold more when you raise, so you can steal a little more from the late seats.',
+      tight_player: 'They\'ll fold more when you raise, so you can raise a little more often from the last seats.',
       calls_everything: 'Expect them to bluff you less and call you more: bet your good hands bigger and cut back on bluffs.',
-      folds_to_pressure: 'They\'ll try to push you off hands. Against them, call down a little lighter.',
-      always_stabs: 'They\'ll start check-raising you. Check back some weak hands instead of betting every time.',
+      folds_to_pressure: 'They\'ll try to push you off hands. Against them, call with slightly weaker hands than usual.',
+      always_stabs: 'They\'ll start checking to you and then raising. Check some weak hands too instead of betting every time.',
       bluffs_big: 'They\'ll call your big bets more often, so make them with real hands for a while.',
       big_means_strong: 'They fold to your big bets. That\'s a chance: a well-chosen big bluff will work against them.',
       raise_means_monster: 'They fold to your raises. A raise as a bluff now and then will work.',
