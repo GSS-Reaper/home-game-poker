@@ -193,6 +193,9 @@ input[type=text], textarea { width: 100%; background: var(--panel2); border: 1px
 .controls { height: 108px; display: flex; flex-direction: column; justify-content: flex-end; position: relative; }   /* fixed: the table keeps its shape whatever buttons show */
 body.large .controls { height: 116px; }
 .controls > .bet-panel { position: absolute; left: 0; right: 0; bottom: 0; z-index: 8; }
+/* while the raise panel is open it sits above everything on the table, and your table cards step aside (the panel shows your hand at its top) */
+#table-screen:has(#bet-panel:not(.hidden)) .you-area { z-index: 13; }
+#table-screen:has(#bet-panel:not(.hidden)) .you-hand { visibility: hidden; }
 .action-row { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 16px; }
 .act { border: 1px solid #ffffff1f; border-radius: 16px; height: 56px; font-weight: 700; font-size: 15.5px; line-height: 1.1; color: #fff; box-shadow: 0 1px 0 #ffffff33 inset, 0 4px 12px #0008; letter-spacing: .01em; }
 .act small { display: block; font-size: 12.5px; font-weight: 600; opacity: .85; margin-top: 2px; font-variant-numeric: tabular-nums; }
