@@ -64,7 +64,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 window.addEventListener('pagehide', () => checkpoint());
 setInterval(() => { if (typeof sit !== 'undefined' && sit && ui?.busy) checkpoint(); }, 4000);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const VERSION = 'v2.28.0';
+const VERSION = 'v2.28.2';
 const READ_LABEL = { bluffs_big: 'bluff with big bets', always_stabs: 'bet whenever checked to', folds_to_pressure: 'fold under pressure', calls_everything: 'call everything', raise_means_monster: 'only raise with monsters', big_means_strong: 'bet big when strong', snap_is_weak: 'act fast when weak', tight_player: 'only play premium hands' };
 
 const game = new Game();
@@ -122,7 +122,7 @@ function renderLobby() {
         <div class="sub">Buy-in ${money(L.buyIn)} · 1st ${money(L.prizes[0])} · 2nd ${money(L.prizes[1])}</div>
         <div class="sub"><span class="dots">${dots}</span> ${skillName(L.skill)}${best < 9 ? ` · best finish: ${ordinal(best)}` : ''}</div>
         ${game.s.ladder.streak?.level === L.level && L.level < LADDER.length ? `<div class="sub">🔥 Won the last one: win again for a free seat at level ${L.level + 1}</div>` : ''}
-        ${ticket ? `<div class="sub">🎟 You've won a free seat here</div>` : open && !ok ? `<div class="sub warn">Needs a ${money(game.needFor(L.buyIn))} bankroll to enter</div>` : ''}</div>
+        ${ticket ? `<div class="sub">🎟 You've won a free seat here</div>` : open && !ok ? `<div class="sub warn">Needs a ${money(game.needFor(L.buyIn))} bankroll to enter${L.level > 1 ? `, or win level ${L.level - 1} twice in a row` : ''}</div>` : ''}</div>
       <div class="right">${!open || !ok ? '<span class="badge">🔒</span>' : `<span class="badge">${ticket ? 'Free seat ›' : 'Play ›'}</span>`}</div></button>`;
   }).join('');
   if (game.s.secret?.aliens) {
@@ -1087,13 +1087,25 @@ function finishTourney() {
   const order = [...sit.finishOrder]; const w = sit.table.stacks.findIndex(x => x > 0); if (w >= 0 && !order.includes(w)) order.push(w);
   const standings = order.slice().reverse().map((seat, i) => ({ place: i + 1, name: sit.table.players[seat].name, seat, prize: i < 2 ? sit.level.prizes[i] : 0, look: seat ? sit.aps[seat - 1].char.look : null }));
   const rc = captureRecap();
+  const openBefore = game.s.ladder.unlocked;
   const r = sit.finish();
   const lvl = sit.level.level;
   if (rc) saveRecap(rc, r.place === 1 ? 'Won the tournament' : `Finished ${ordinal(r.place)}`);
   backToLobby();
-  const unlockedNew = !r.far && r.place <= 2 && r.unlocked > lvl;
+  // what this result means for the next level: being allowed in (top two), being able to afford it (bankroll), or a free seat (two wins in a row)
+  const up = !r.far && r.place <= 2 && lvl < LADDER.length ? LADDER[lvl] : null, next = [];
+  if (up) {
+    const isNew = r.unlocked > openBefore, afford = game.canEnter(up.buyIn), n = up.level;
+    if (r.ticket) next.push(`🎟 Two wins in a row: you've won a <b>free seat</b> in the level ${n} tournament (${esc(VENUES[n - 1].name)}).`);
+    else {
+      if (afford && isNew) next.push(`<b>You can now play level ${n}.</b> The buy-in is ${money(up.buyIn)}.`);
+      if (!afford) next.push(`${isNew ? `<b>You've qualified for level ${n}</b>, but you` : `To play level ${n}, you`} need a bankroll of ${money(game.needFor(up.buyIn))} to buy in. You have ${money(game.bankroll)}.`);
+      if (r.streak) next.push(afford ? `🔥 Win the next level ${lvl} tournament too and your level ${n} seat is free.` : `🔥 Or win the next level ${lvl} tournament too and you get into level ${n} free, whatever your bankroll.`);
+    }
+  }
+  const sal = !r.backerPaid ? '' : game.backer.owed ? ` ${BACKER.name} took his half: ${money(r.backerPaid)}.` : ` ${BACKER.name} took the last ${money(r.backerPaid)} you owed him.`;
   modal(`<div class="eyebrow">${esc(r.far ? FAR_TABLE.name : VENUES[lvl - 1].name)}</div><h2>${r.place === 1 ? (r.far ? 'You beat them all. Every one of them.' : 'You won the tournament!') : `You finished ${ordinal(r.place)}`}</h2>
-    <p>${r.prize ? `Prize: ${money(r.prize)}.` : `${esc(winnerName)} won it.`}${r.backerPaid ? ` ${BACKER.name} took his half: ${money(r.backerPaid)}.` : ''} Bankroll: ${money(game.bankroll)}.${unlockedNew ? `<br><b>Level ${r.unlocked} unlocked.</b>` : ''}${r.ticket ? `<br>🎟 Two wins in a row: you also won a <b>free seat</b> in the level ${r.ticket} tournament (${esc(VENUES[r.ticket - 1].name)}).` : r.streak ? `<br>🔥 Win the next level ${r.streak} tournament too and you get a free seat at level ${r.streak + 1}.` : ''}</p>
+    <p>${r.prize ? `Prize: ${money(r.prize)}.` : `${esc(winnerName)} won it.`}${sal} Bankroll: ${money(game.bankroll)}.</p>${next.map(x => `<p>${x}</p>`).join('')}
     <div class="standings">${standings.map(x => `<div class="st-row ${x.seat === 0 ? 'me' : ''}"><span class="st-place">${ordinal(x.place)}</span><span class="st-face">${x.seat ? faceHTML(x.name, x.look, 30) : youFace()}</span><span class="st-name">${esc(x.seat === 0 ? 'You' : x.name)}</span><span class="st-prize">${x.prize ? money(x.prize) : ''}</span></div>`).join('')}</div>
     ${rc ? '<button class="btn primary" data-act="recap">How the night went</button><button class="btn" data-act="ok">OK</button>' : '<button class="btn primary" data-act="ok">OK</button>'}`, { recap: () => showRecap(game.s.lastRecap) });
 }
@@ -1225,11 +1237,21 @@ let updatePending = false;
 if ('serviceWorker' in navigator && location.protocol === 'https:' && !window.claude) {
   const hadController = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.register('sw.js').then(r => r.update()).catch(() => {});
+  navigator.storage?.persist?.().catch(() => {});   // ask the phone not to clear the saved copy when it's short of space
+  const offline = t => { $('offline-state').textContent = t; };
+  offline('Saving a copy to this phone…');
+  navigator.serviceWorker.ready.then(r => {
+    const ch = new MessageChannel();
+    ch.port1.onmessage = e => offline(e.data ? 'Ready to play offline' : 'Not fully saved yet. Open the game once with a good connection.');
+    r.active.postMessage('offline-check', [ch.port2]);
+  }).catch(() => {});
   navigator.serviceWorker.addEventListener('controllerchange', () => {
     if (!hadController) return;
     if (!sit) location.reload(); else { updatePending = true; toast('A new version is ready. It will load when you leave the table.'); }
   });
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') navigator.serviceWorker.getRegistration().then(r => r?.update()).catch(() => {}); });
+  const checkForUpdate = () => navigator.serviceWorker.getRegistration().then(r => r?.update()).catch(() => {});
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkForUpdate(); });
+  window.addEventListener('online', checkForUpdate);
 }
 
 

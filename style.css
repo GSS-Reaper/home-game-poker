@@ -484,7 +484,7 @@ html { background: #0d0b0a; }
 .cz-q { font-weight: 700; color: var(--text) !important; margin: 10px 0 4px !important; }
 .cz-acts { display: flex; gap: 8px; } .cz-acts .btn { flex: 1; margin-top: 4px !important; padding: 13px 6px; }
 .cz-spotcards { justify-content: center; flex-wrap: nowrap; } .cz-spotcards .cardf { width: 31px; height: 44px; }
-#modal-card > .eyebrow { padding-right: 34px; }
+#modal-card > .modal-x + .eyebrow { padding-right: 34px; }
 .cz-ok { color: #8fd19e; } .cz-no { color: #f0a08a; }
 .co-hist { margin: 6px 0 0 32px; font-size: 13px; line-height: 1.4; color: #f3e2b8; }
 .co-personal { text-align: left; font-size: 13.5px; line-height: 1.45; background: #c9a45c1f; border-radius: 10px; padding: 8px 10px; margin: 8px 0 0 !important; color: #f3e2b8 !important; }
