@@ -64,7 +64,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 window.addEventListener('pagehide', () => checkpoint());
 setInterval(() => { if (typeof sit !== 'undefined' && sit && ui?.busy) checkpoint(); }, 4000);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const VERSION = 'v2.28.3';
+const VERSION = 'v2.28.4';
 const READ_LABEL = { bluffs_big: 'bluff with big bets', always_stabs: 'bet whenever checked to', folds_to_pressure: 'fold under pressure', calls_everything: 'call everything', raise_means_monster: 'only raise with monsters', big_means_strong: 'bet big when strong', snap_is_weak: 'act fast when weak', tight_player: 'only play premium hands' };
 
 const game = new Game();
@@ -736,7 +736,7 @@ async function showRabbit() {
   const r = ui.rabbit; r.taken = true; updateRabbitBtn();
   const board = $('board'); if (!board) return;
   for (let i = 0; i < r.cards.length; i++) {
-    board.insertAdjacentHTML('beforeend', cardHTML(r.cards[i], 'rabbit' + (i === 0 ? ' rabbit-first' : '')));
+    board.insertAdjacentHTML('beforeend', cardHTML(r.cards[i], 'rabbit'));
     sfx.card(); await sleep(260 * Math.max(.6, spd()));
   }
   addLog(`<span class="muted small">🐇 Would have come: ${cardsTxt(r.cards)}</span>`);
@@ -772,7 +772,7 @@ async function rabbitYou() {
     sit.snapshot(); game.save();
     await showRabbit();
     const r = ui.rabbit;
-    $('table-msg').textContent = rabbitMsgForYou(r) + (fee ? ` · your ${fmt(fee)} goes in the next pot` : '');
+    $('table-msg').textContent = '🐇 ' + rabbitMsgForYou(r) + (fee ? ` · your ${fmt(fee)} goes in the next pot` : '');
     $('table-msg').classList.add('why', 'light');
     const outcome = r.holes[0] ? rabbitOutcome(r.holes[0], r.board, [...r.board, ...r.cards]).kind : null;
     await sleep(700 * Math.max(.6, spd()));

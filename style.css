@@ -163,6 +163,15 @@ input[type=text], textarea { width: 100%; background: var(--panel2); border: 1px
 .bubble::after { content: ''; position: absolute; top: 100%; left: 50%; margin-left: -6px; border: 6px solid transparent; border-top-color: #fbf7ef; }
 .seat.edge-left .bubble { left: 0; transform: none; } .seat.edge-left .bubble::after { left: 24px; }
 .seat.edge-right .bubble { left: auto; right: 0; transform: none; } .seat.edge-right .bubble::after { left: auto; right: 18px; }
+/* someone who has folded can still talk: they stay dim, their words don't, and no chips are drawn over the words */
+.seat:has(.bubble) { z-index: 5; }
+.seat.folded:has(.bubble) { opacity: 1; filter: none; } .seat.folded:has(.bubble) > :not(.bubble) { opacity: .45; filter: saturate(.4); }
+/* the right-hand player's face-down cards keep clear of the last board card */
+#seat-5 .cards { transform: translateX(8px); } @media (max-width: 400px) { #seat-5 .cards { transform: translateX(18px); } }
+/* bubbles beside the board stay in the strip between the screen edge and the first/last board card, so they never cover a card (the board is 220px wide) */
+#seat-1 .bubble, body.large #seat-1 .bubble { max-width: calc(50vw - 115px); overflow-wrap: break-word; }
+@media (max-width: 400px) { #seat-5 .bubble, body.large #seat-5 .bubble { max-width: calc(50vw - 115px); overflow-wrap: break-word; } }
+@media (min-width: 700px) { #seat-1 .bubble, body.large #seat-1 .bubble { max-width: 170px; } }
 @keyframes pop { from { transform: translateX(-50%) scale(.6); opacity: 0; } }
 .winner-glow .face { box-shadow: 0 0 0 2px #e9cf8f, 0 0 0 3.5px #3a2a14, 0 0 16px #e9cf8f66 !important; }
 
@@ -551,11 +560,10 @@ html { background: #0d0b0a; }
 .seat.edge-left .status { left: -6px; transform: none; } .seat.edge-right .status { right: -6px; left: auto; transform: none; }
 /* top seats: the label leans away from the side their shown cards go */
 #seat-3 .status { left: 18px; transform: none; } #seat-4 .status { left: auto; right: 18px; transform: none; }
-/* rabbit hunting: the cards that would have come sit on the board, slightly ghosted, with a rabbit on the first one */
+/* rabbit hunting: the cards that would have come sit on the board with a dashed outline. Nothing may be drawn on them: the rank and suit must stay readable */
 .between .rabbit-btn { border-color: #d8c08a66; color: #ecdcb5; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.1; }
 .between .rabbit-btn small { font-size: 10.5px; opacity: .75; font-weight: 600; }
-.board .cardf.rabbit { opacity: .78; filter: saturate(.6) brightness(.92); outline: 1.5px dashed #ecdcb5aa; outline-offset: 1px; position: relative; }
-.board .cardf.rabbit-first::after { content: '🐇'; position: absolute; top: -11px; left: -7px; font-size: 15px; filter: none; }
+.board .cardf.rabbit { filter: brightness(.93); outline: 1.5px dashed #ecdcb5aa; outline-offset: 1px; position: relative; }
 /* at the table, messages pop up near the top (under the blinds line) so they never cover your cards or the buttons */
 .toast.at-table { bottom: auto; top: calc(var(--safe-top) + 58px); }
 /* rabbit hunt in progress: the Deal button waits (v2.27) */
