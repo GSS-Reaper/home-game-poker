@@ -4,8 +4,10 @@ import { alienLines } from '../app/aliens.js';
 // nothing repeats soon, one table-level "director" so the table never gets noisy.
 import { BANK } from './dialogue.js';
 import { mergeInto } from './dialogue_more.js';
-import { lineFits } from './linefacts.js';
+import { TableTracker, parseLines } from './talk.js';
+import { ACTING } from './talk_lines_other.js';
 mergeInto(BANK);
+for (const [sit, by] of Object.entries(parseLines(ACTING))) for (const [who, ls] of Object.entries(by)) { const b = (BANK[sit] ??= {}); b[who] = [...new Set([...(b[who] ?? []), ...ls.map(l => l.t)])]; }
 
 const clamp = (x, lo = 0, hi = 1) => Math.max(lo, Math.min(hi, x));
 
@@ -45,10 +47,11 @@ export function thinkTime(ap, d, view, rng) {
 // ------------------------------------------------------------------ the director
 // One per table: at most two lines per hand, higher tiers first (tier 1 = must-hear).
 export class Director {
-  // level: 'off' | 'quiet' | 'normal' | 'chatty' (the Table talk setting). Quiet: no filler (small talk, boredom,
-  // superstition, grumbles), fewer lines overall; reactions to real events and the verbal tells stay.
-  constructor(level = 'quiet') { this.budget = 2; this.hand = 0; this.recent = []; this.level = level; this.cash = false; this.bb = 2; this.fmt = null; }
-  newHand(h) { this.hand = h; this.budget = this.level === 'chatty' ? 3 : this.level === 'quiet' ? 1 : 2; }
+  // level: 'off' | 'quiet' | 'normal' | 'chatty' (the Table talk setting). Quiet: no small talk or grumbles and
+  // fewer lines overall; comments about what happened and the verbal tells stay.
+  constructor(level = 'quiet') { this.budget = 2; this.hand = 0; this.recent = []; this.level = level; this.cash = false; this.bb = 2; this.fmt = null;
+    this.table = new TableTracker(); this.bids = []; this.speakers = null; this.lastEvent = {}; this.heard_ = []; this.heardSet = new Set(); }
+  newHand(h) { this.hand = h; this.bids = []; this.speakers = null; this.budget = this.level === 'chatty' ? 3 : this.level === 'quiet' ? 1 : 2; }
   allow(tier) {
     if (tier === 1) return this.budget-- > -1;      // tier 1 may exceed budget by one
     if (this.budget <= 0) return false;
@@ -57,15 +60,40 @@ export class Director {
   }
   heard(text) { this.recent.push(text); if (this.recent.length > 40) this.recent.shift(); }
   wasRecent(text) { return this.recent.includes(text); }
+  // ---- comments after a hand: everyone bids, the best one or two speak
+  bid(ap, b) { if (b) this.bids.push({ ap, ...b }); }
+  /** this player's line for the hand, if theirs was one of the best bids */
+  spoken(ap) {
+    if (!this.speakers) {
+      const max = this.level === 'chatty' ? (ap.rng.next() < .5 ? 2 : 1) : this.level === 'normal' && ap.rng.next() < .25 ? 2 : 1, best = this.bids.sort((a, b) => b.score - a.score);
+      this.speakers = [];
+      const floor = this.budget <= 0 ? 5 : 0;      // someone already talked during the hand: only something worth hearing
+      for (const b of best) if (b.score >= floor && this.speakers.length < max && !this.speakers.some(x => x.id === b.id || x.key === b.key)) this.speakers.push(b);
+    }
+    const b = this.speakers.find(x => x.ap === ap); if (!b) return null;
+    ap.speaker.lastAny = this.hand; this.budget--;
+    this.lastEvent[b.id] = this.table.hands; (ap.talked ??= {})[b.id] = this.table.hands; ap.lastTalk = this.table.hands;
+    if (b.key) this.markHeard(b.key); this.heard(b.text);
+    return b.text;
+  }
+  // lines heard at any table lately (kept across sessions): not used again until hundreds of others have gone by
+  markHeard(key) { this.heard_.push(key); this.heardSet.add(key); if (this.heard_.length > 600) this.heardSet.delete(this.heard_.shift()); }
+  heardLately(key) { return this.heardSet.has(key); }
+  toJSON() { return { table: this.table.toJSON(), lastEvent: this.lastEvent }; }
+  load(j) { if (j) { this.table = new TableTracker(j.table); this.lastEvent = j.lastEvent ?? {}; } }
 }
 
 export const TIER = {
-  seven_deuce: 1, adapt_bluffs_big: 1, adapt_always_stabs: 1, adapt_folds_to_pressure: 1, adapt_calls_everything: 1,
-  adapt_raise_means_monster: 1, adapt_tight_player: 1, bad_beat: 1, got_bluffed: 1, greet_new: 1, greet_return: 1,
-  call_grudge: 2, callback_bluff: 2, callback_beat: 2, rival_jab: 2, show_bluff: 2, win_needle: 2, lose_excuse: 2,
-  big_win: 2, bust: 2, tilt_rant: 2, friend_soft: 2, bet_strong: 2, bet_weak: 2, bet_bluff_polite: 2, call_curious: 2, fold_grumble: 3,
-  small_talk: 3, bored: 3, superstition: 3, nice_hand: 3, leave: 1,
+  greet_new: 1, greet_return: 1,
+  call_grudge: 2, callback_bluff: 2, callback_beat: 2, rival_jab: 2, friend_soft: 2,
+  bet_strong: 2, bet_weak: 2, bet_bluff_polite: 2, call_curious: 2, fold_grumble: 3,
 };
+
+/** put your name in a line; if you never set one ("You"), say it without a name */
+export function addressYou(text, name) {
+  if (name && name !== 'You') return text.replaceAll('{you}', name);
+  return text.replace(/,? \{you\}(?=[.,!?])/g, '').replace(/^\{you\}/, 'You').replaceAll('{you}', 'you');
+}
 
 // ------------------------------------------------------------------ speaker
 // Each AP keeps its own shuffle-bags and cooldowns (saved, so lines don't repeat across sessions).
@@ -80,7 +108,7 @@ export class Speaker {
   pool(sit) {
     if (this.ap.char.voice === 'alien') return alienLines(this.ap.name, sit);   // the Far Table: their own lines only
     const s = BANK[sit]; if (!s) return [];
-    const mine = s[this.ap.char.voice] || [];
+    const mine = [...(s[this.ap.name] || []), ...(s[this.ap.char.voice] || [])];
     // mostly in their own voice; generic lines fill in
     return mine.length ? [...mine, ...mine, ...(s.any || [])] : (s.any || []);
   }
@@ -90,7 +118,7 @@ export class Speaker {
     const chat = ap.char.traits.chattiness;
     const level = ap.director?.level ?? 'normal';
     if (level === 'off') return null;
-    if (level === 'quiet' && (tier === 3 || sit === 'tilt_rant') && !opts.force) return null;
+    if (level === 'quiet' && tier === 3 && !opts.force) return null;
     const lvlMul = level === 'quiet' ? .55 : level === 'chatty' ? 1.5 : 1;
     if (!opts.force) {
       const gap = Math.round((3 + 10 * (1 - chat)) * (level === 'chatty' ? .6 : level === 'quiet' ? 1.6 : 1));                   // quieter players wait longer between lines
@@ -104,22 +132,16 @@ export class Speaker {
     const bag = (this.bags[sit] ??= []);
     if (!bag.length) { const idx = [...pool.keys()]; this.bags[sit] = rng.shuffle(idx); }
     let text = null;
-    // lines that don't fit this hand go back in the bag for another time
-    const unfit = [];
-    for (let tries = 0; tries < 4 && this.bags[sit].length;) {
-      const i = this.bags[sit].pop(), cand = pool[i];
-      if (cand && !lineFits(cand, opts.facts)) { unfit.push(i); continue; }
-      tries++;
+    for (let tries = 0; tries < 4 && this.bags[sit].length; tries++) {
+      const cand = pool[this.bags[sit].pop()];
       if (cand && !this.recentLines.includes(cand) && !(ap.director?.wasRecent(cand))) { text = cand; break; }
     }
-    if (!text && !this.bags[sit].length) this.bags[sit] = rng.shuffle([...pool.keys()]);   // only misfits left: start a fresh bag for next time
-    else this.bags[sit].unshift(...unfit);
     if (!text) return null;
     if (ap.director && !opts.force && !ap.director.allow(tier)) return null;
     this.lastSaid[sit] = hand; this.lastAny = hand;
     this.recentLines.push(text); if (this.recentLines.length > 30) this.recentLines.shift();
     ap.director?.heard(text);
-    return { text: text.replace('{you}', ap.humanName), sit };
+    return { text: addressYou(text, ap.humanName), sit };
   }
   toJSON() { return { lastSaid: this.lastSaid, recentLines: this.recentLines }; }
   load(j) { if (!j) return; this.recentLines = j.recentLines || []; this.lastSaid = {}; this.lastAny = -99; }
@@ -133,7 +155,7 @@ export function actionLine(ap, d, view, rng) {
   if (d.kind === 'raise') {
     if (d.cls === 'nuts' || d.cls === 'strong') {
       // actors (mid-skill, ego) sometimes misdirect ("I'm on a draw") — Elwood: weak talk = strong
-      if (ap.skill > .3 && ap.skill < .7 && ap.char.traits.ego > .5 && rng.next() < .35) return sp.say('bet_weak', h, { p: .6, facts: { opps: view.canAct?.filter(s => s !== ap.seat).length ?? 0 } });
+      if (ap.skill > .3 && ap.skill < .7 && ap.char.traits.ego > .5 && rng.next() < .35) return sp.say('bet_weak', h, { p: .6 });
       return sp.say('bet_strong', h, { p: .7 });
     }
     if (d.cls === 'air') return sp.say('bet_bluff_polite', h, { p: .35 });

@@ -22,7 +22,8 @@ export const CASH_STAKES = [
   { id: 'c10', label: '$100/$200', sb: 10000, bb: 20000, buyIn: 2000000 },
 ];
 // tournament ladder: buy-in in cents; difficulty = average skill of the table
-const LADDER_BUYINS = [20, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 25000, 50000, 100000];
+// Each step is a bit more than double, so one win from the minimum bankroll (3x) isn't quite enough to move up: it takes a win plus a second place.
+const LADDER_BUYINS = [20, 50, 110, 250, 550, 1200, 2500, 5500, 12000, 25000, 55000, 120000];
 export const LADDER = LADDER_BUYINS.map((d, i) => ({
   level: i + 1, buyIn: d * 100, prizes: [4, 2].map(m => d * 100 * m),   // winner 4x buy-in, runner-up 2x (the whole 6-player pool); two wins in a row at a level earn a free seat one level up
   skill: +(.22 + i * (.64 / (LADDER_BUYINS.length - 1))).toFixed(2), venue: VENUES[i].id,
@@ -196,6 +197,8 @@ export class Sitting {
     this.game = game; this.mode = mode; this.cfg = cfg; this.log = log;
     const S = game.settings;
     this.director = new Director(S.talk ?? 'quiet');
+    for (const k of game.s.talkHeard ?? []) this.director.markHeard(k);   // lines heard lately aren't used again
+    if (cfg.resume?.talk) this.director.load(cfg.resume.talk);
     const hoursSince = game.s.lastPlayedAt ? (Date.now() - game.s.lastPlayedAt) / 3.6e6 : 24;
     let target, venueId;
     if (mode === 'cash') { target = .2 + .55 * S.difficulty; this.stake = cfg.stake; venueId = game.roomVenue().id; this.director.cash = true; this.director.bb = cfg.stake.bb; }
@@ -248,7 +251,8 @@ export class Sitting {
   snapshot() {
     const t = this.table;
     if (!this.game.s.current) return;
-    this.game.s.current.snap = { mode: this.mode, stakeId: this.stake?.id ?? null, level: this.level?.level ?? null, names: this.aps.map(a => a.name),
+    this.game.s.talkHeard = this.director.heard_.slice();
+    this.game.s.current.snap = { mode: this.mode, talk: this.director.toJSON(), stakeId: this.stake?.id ?? null, level: this.level?.level ?? null, names: this.aps.map(a => a.name),
       stacks: t.stacks.slice(), button: t.button, sb: t.sb, bb: t.bb, blindLevel: this.blindLevel ?? 0, finishOrder: (this.finishOrder || []).slice(),
       handsHere: this.handsHere, paid: this.paid ?? null, buyIns: this.buyIns ?? 0, venueId: this.venueId, seen: [...(this.seen ?? [])], empty: { ...(this.empty ?? {}) }, dead: t.dead ?? 0, deadFrom: { ...(t.deadFrom ?? {}) }, coach: this.coachNotes?.() ?? this.cfg.resume?.coach ?? null, at: Date.now() };
   }

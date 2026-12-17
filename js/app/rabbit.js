@@ -3,6 +3,7 @@
 // The APs do it too, mostly the curious, loose, social types right after folding; the old-school players think
 // it's a waste of money and sometimes say so.
 import { describeHand, evaluate, category } from '../engine/cards.js';
+import { sayNow } from '../ap/talk.js';
 
 // how likely each kind of player is to pay to see it, right after folding a hand they cared about
 const CURIOUS = { gambler: .34, social: .3, station: .3, weekend: .22, lagfish: .2, weaktight: .18, omc: .04, grinder: .05, thinker: .03 };
@@ -60,14 +61,7 @@ export function rabbitLine(kind, ap) {
   return pick;
 }
 
-// what someone else says about YOUR rabbit hunt, by how it would have gone for you
-const ABOUT_YOU = {
-  hit: ['Ooh. That would\'ve hurt.', 'Well, now you know.', 'Good thing those don\'t count.', 'Yikes. Don\'t look at that too long.'],
-  pair: ['Eh. Probably not good enough anyway.', 'Coin flip at best.', 'Meh. Hard to say.'],
-  miss: ['Nothing there. Good fold.', 'Bricks. Saved yourself some money.', 'See? Nothing.', 'Wouldn\'t have helped.'],
-  none: ['Huh. Interesting.', 'There you go.', 'Satisfied?'],
-  won: ['Doesn\'t matter now. You got the pot.', 'You won it anyway.', 'There you go.', 'Satisfied?'],   // you didn't fold, so nothing about folding
-};
+const ANY = ['Huh. Interesting.', 'There you go.', 'Well, now we know.'];
 
 /** someone else at the table comments on a rabbit hunt. With always, somebody always says something
  *  (outcome = what it would have done for the payer: 'hit' | 'pair' | 'miss'). */
@@ -80,6 +74,7 @@ export function rabbitBystander(aps, payerSeat, rng = Math.random, { always = fa
   if (!always || !pool.length) return null;
   // the chattiest person at the table reacts
   const talker = pool.slice().sort((a, b) => (b.ap.traits?.chattiness ?? .5) - (a.ap.traits?.chattiness ?? .5) + (rng() - .5) * .3)[0];
-  const lines = payerSeat === 0 ? ABOUT_YOU[won ? 'won' : outcome] ?? ABOUT_YOU.none : ABOUT_YOU.none;
-  return { seat: talker.seat, text: lines[Math.floor(rng() * lines.length)] };
+  // about YOUR rabbit hunt: by how it would have gone for you (lines in talk_lines_watch.js)
+  const t = payerSeat === 0 && (won || outcome) ? sayNow(talker.ap, won ? 'rabbit_won' : `rabbit_${outcome}`) : null;
+  return { seat: talker.seat, text: t ?? ANY[Math.floor(rng() * ANY.length)] };
 }

@@ -10,29 +10,18 @@ import { Affect } from './affect.js';
 import { Relation } from './relations.js';
 import { decide as decideCore } from './decision.js';
 import { learnFromHand, socialCopy, betweenSessions } from './learning.js';
-import { thinkTime, Speaker, actionLine } from './expression.js';
+import { thinkTime, Speaker, actionLine, addressYou } from './expression.js';
 import { alienLines } from '../app/aliens.js';
 import { handClass } from './perception.js';
-import { handFacts, lineFits } from './linefacts.js';
+import { bidFor, sayNow } from './talk.js';
 
 const clamp = (x, lo = 0, hi = 1) => Math.max(lo, Math.min(hi, x));
 
 /** showdown strength of a hand on a given board: 'strong' (two pair+), 'medium' (top pair/overpair), 'weak' */
 // what someone says when you show a hand you didn't have to
-const SHOW_LINES = {
-  bluff_me_hot: ['You had NOTHING?', 'Oh, come on. I folded a pair to that.', 'Unbelievable. I\'m calling you next time, {you}.', 'Don\'t show me that.', 'Nice. Real nice. I\'ll remember that.'],
-  bluff_me_cool: ['Okay, you got me. Well played.', 'Ha. Fair enough.', 'Noted, {you}. Noted.', 'That\'s going in the book.'],
-  bluff_other: ['Ha! Gutsy.', 'Bold, {you}. Very bold.', 'Oh, that\'s just mean.', 'Somebody\'s feeling brave.'],
-  strong_me: ['Good fold, then.', 'Knew it. I knew it.', 'Thanks for showing. Saves me wondering.', 'See? I can lay one down.'],
-  strong_other: ['Why show that?', 'Nice hand.', 'We believe you, {you}.', 'Rubbing it in, huh?'],
-  medium_me: ['Huh. I had you beat, probably.', 'With that? Really?'], medium_other: ['Interesting choice to show.', 'Huh. Okay.'],
-};
 function showReaction(ap, r) {
-  if (ap.char.voice === 'alien') { const pool = alienLines(ap.name, r.kind === 'bluff' && r.me ? 'got_bluffed' : r.kind === 'strong' ? 'adapt_tight_player' : 'call_curious'); return pool.length ? ap.rng.pick(pool).replace('{you}', ap.humanName) : null; }
-  const hot = ap.traits.ego * ap.traits.volatility > .25;
-  const key = r.kind === 'bluff' ? (r.me ? (hot ? 'bluff_me_hot' : 'bluff_me_cool') : 'bluff_other') : r.kind + (r.me ? '_me' : '_other');
-  const pool = (SHOW_LINES[key] ?? SHOW_LINES.medium_other).filter(l => lineFits(l, ap.handFacts));
-  return ap.rng.pick(pool).replace('{you}', ap.humanName);
+  if (ap.char.voice === 'alien') { const pool = alienLines(ap.name, r.kind === 'bluff' && r.me ? 'got_bluffed' : r.kind === 'strong' ? 'adapt_tight_player' : 'call_curious'); return pool.length ? addressYou(ap.rng.pick(pool), ap.humanName) : null; }
+  return sayNow(ap, r.kind === 'medium' ? 'show_medium' : `show_${r.kind}_${r.me ? 'me' : 'other'}`);
 }
 export function strengthOn(hole, board) {
   if (board.length < 3) return null;
@@ -65,7 +54,7 @@ export class AP {
     this.memory = new Memory(this);
     this.affect = new Affect(this);
     this.speaker = new Speaker(this);
-    this.notes = new Notebook();   // facts about you, for fact-based remarks (pilot characters)
+    this.notes = new Notebook();   // facts about you: the ledger between you, and Duke's and Lena's own remarks
     this.seatNames = {}; this.seat = null;
     this.pending = [];             // lines queued for after the hand
     this.trace = [];               // per-decision trace (for logs / "what they think")
@@ -104,9 +93,14 @@ export class AP {
   greet(hand = 0) {
     const level = this.director?.level ?? 'normal';
     if (level === 'off') return null;
-    if (PILOT.has(this.name)) { const g = greetingRemark(this); if (g) return { text: g.replace('{you}', this.humanName), sit: 'greet_remark' }; }
+    if (PILOT.has(this.name)) { const g = greetingRemark(this); if (g) return { text: addressYou(g, this.humanName), sit: 'greet_remark' }; }
     const r = this.relations[this.humanName];
     const known = r && r.sessions > 0;
+    // cash games: now and then they bring up who's ahead between the two of you
+    const L = this.notes.ledger, D = this.director;
+    if (known && D?.cash && this.char.voice !== 'alien' && L.nights >= 1 && Math.abs(L.net) >= 15 * D.bb && this.rng.chance(.35)) {
+      const c = Math.abs(L.net), t = sayNow(this, L.net > 0 ? 'greet_up' : 'greet_down', { amt: `$${(c / 100).toFixed(c % 100 ? 2 : 0)}` }); if (t) return { text: t, sit: 'greet_ledger' };
+    }
     const sit = known ? (this.recallKind('bluffed_by', this.humanName) && this.rng.chance(.5) ? 'callback_bluff'
       : this.recallKind('bad_beat_by', this.humanName) && this.rng.chance(.5) ? 'callback_beat'
       : r.rivalry > .4 && this.rng.chance(.6) ? 'rival_jab' : 'greet_return') : 'greet_new';
@@ -156,35 +150,26 @@ export class AP {
   }
 
   tableTalk() {
-    // at most one line after the hand, highest-tier first
     const order = this.pending.sort((a, b) => (TIER_OF(a[0]) - TIER_OF(b[0])));
     this.pending = [];
-    const facts = this.handFacts;   // what was true of this hand: lines that claim more are held back
-    const level = this.director?.level ?? 'normal';
-    if (level === 'off') return null;
-    // reacting to a hand you chose to show: always worth a line, from the one player it mattered to most
-    if (this.showReact && this.director?._showBest?.name === this.name) {
-      const t = showReaction(this, this.showReact);
-      if (t) { this.director.heard?.(t); return t; }
+    const D = this.director;
+    if (!D || D.level === 'off') return null;
+    // you chose to show your hand: one reaction, from the player it mattered to most, and nothing else
+    if (D._showHand === this.handNo && D._showBest) {
+      if (!this.showReact || D._showBest.name !== this.name) return null;
+      const t = showReaction(this, this.showReact); if (t) D.heard(t); return t;
     }
-    // pilot characters: only remarks built from true facts about tonight and your history; otherwise silence
-    if (PILOT.has(this.name)) {
-      if (this.director && !this.director.allow(2)) return null;
-      const r = afterHandRemark(this, this.handNo);
-      if (r) { this.director?.heard(r); return r; }
-      const sd = order.find(([sit]) => sit === 'seven_deuce'); if (sd) { const x = this.speaker.say('seven_deuce', this.handNo, { ...sd[1], facts }); if (x) return x.text; }
-      return null;
+    if (this.char.voice === 'alien') {   // the Far Table has its own lines
+      for (const [sit, o] of order) { const r = this.speaker.say(sit, this.handNo, o); if (r) return r.text; }
+      const r = this.speaker.say('small_talk', this.handNo, { p: .25 }); return r ? r.text : null;
     }
-    for (const [sit, o] of order) {
-      const r = this.speaker.say(sit, this.handNo, { ...o, facts });
-      if (r) return r.text;
-    }
-    // idle chatter
-    if (this.affect.boredom > .45) { const r = this.speaker.say('bored', this.handNo, { p: .3, facts }); if (r) return r.text; }
-    if (this.affect.tilt > .45) { const r = this.speaker.say('tilt_rant', this.handNo, { p: .3, facts }); if (r) return r.text; }
-    if (this.traits.superstition > .5) { const r = this.speaker.say('superstition', this.handNo, { p: .05, facts }); if (r) return r.text; }
-    const r = this.speaker.say('small_talk', this.handNo, { p: .25, facts });
-    return r ? r.text : null;
+    return D.spoken(this);
+  }
+  /** after the hand: work out what this player might say about it (see talk.js); the Director picks who speaks */
+  bidToTalk() {
+    const D = this.director; if (!D || D.level === 'off' || this.char.voice === 'alien') return;
+    if (PILOT.has(this.name) && this.rng.next() < ({ quiet: .4, normal: .7 }[D.level] ?? 1)) { const t = afterHandRemark(this, this.handNo); if (t) { D.bid(this, { score: 6.5, id: 'remark', text: t, key: null }); return; } }
+    D.bid(this, bidFor(this, this.pending.filter(([k]) => k.startsWith('adapt_')).map(([id]) => ({ id, score: 8.5, p: 1, vars: {} }))));
   }
 
   // ======================================================== observing
@@ -200,6 +185,7 @@ export class AP {
   }
 
   observe(ev) {
+    this.director?.table?.observe(ev);   // the table's shared record of the night (what anyone could see)
     const h = this.h;
     switch (ev.type) {
       case 'hand_start': {
@@ -222,7 +208,7 @@ export class AP {
       case 'bonus':
         if (ev.kind === 'seven_deuce' && ev.seat === this.seat) this.pending.push(['seven_deuce', { p: 1 }]);
         break;
-      case 'hand_end': this.onHandEnd(ev); this.handFacts = handFacts(this, ev); break;
+      case 'hand_end': this.onHandEnd(ev); try { this.bidToTalk(); } catch (e) { console.warn('talk', e); } break;
     }
   }
 
@@ -266,7 +252,7 @@ export class AP {
   }
 
   onHandEnd(ev) {
-    if (PILOT.has(this.name)) try { this.notes.observe(this, ev); } catch (e) { /* never let talk break the game */ }
+    if (this.char.voice !== 'alien') try { this.notes.observe(this, ev); } catch (e) { /* never let talk break the game */ }
     const h = this.h, me = this.seat, bb = h.bb || 2;
     this.handsPlayed++;
     const net = (ev.net?.[me] ?? 0) / bb;
