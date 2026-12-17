@@ -13,6 +13,7 @@ import { learnFromHand, socialCopy, betweenSessions } from './learning.js';
 import { thinkTime, Speaker, actionLine } from './expression.js';
 import { alienLines } from '../app/aliens.js';
 import { handClass } from './perception.js';
+import { handFacts, lineFits } from './linefacts.js';
 
 const clamp = (x, lo = 0, hi = 1) => Math.max(lo, Math.min(hi, x));
 
@@ -30,7 +31,7 @@ function showReaction(ap, r) {
   if (ap.char.voice === 'alien') { const pool = alienLines(ap.name, r.kind === 'bluff' && r.me ? 'got_bluffed' : r.kind === 'strong' ? 'adapt_tight_player' : 'call_curious'); return pool.length ? ap.rng.pick(pool).replace('{you}', ap.humanName) : null; }
   const hot = ap.traits.ego * ap.traits.volatility > .25;
   const key = r.kind === 'bluff' ? (r.me ? (hot ? 'bluff_me_hot' : 'bluff_me_cool') : 'bluff_other') : r.kind + (r.me ? '_me' : '_other');
-  const pool = SHOW_LINES[key] ?? SHOW_LINES.medium_other;
+  const pool = (SHOW_LINES[key] ?? SHOW_LINES.medium_other).filter(l => lineFits(l, ap.handFacts));
   return ap.rng.pick(pool).replace('{you}', ap.humanName);
 }
 export function strengthOn(hole, board) {
@@ -158,6 +159,7 @@ export class AP {
     // at most one line after the hand, highest-tier first
     const order = this.pending.sort((a, b) => (TIER_OF(a[0]) - TIER_OF(b[0])));
     this.pending = [];
+    const facts = this.handFacts;   // what was true of this hand: lines that claim more are held back
     const level = this.director?.level ?? 'normal';
     if (level === 'off') return null;
     // reacting to a hand you chose to show: always worth a line, from the one player it mattered to most
@@ -170,18 +172,18 @@ export class AP {
       if (this.director && !this.director.allow(2)) return null;
       const r = afterHandRemark(this, this.handNo);
       if (r) { this.director?.heard(r); return r; }
-      const sd = order.find(([sit]) => sit === 'seven_deuce'); if (sd) { const x = this.speaker.say('seven_deuce', this.handNo, sd[1]); if (x) return x.text; }
+      const sd = order.find(([sit]) => sit === 'seven_deuce'); if (sd) { const x = this.speaker.say('seven_deuce', this.handNo, { ...sd[1], facts }); if (x) return x.text; }
       return null;
     }
     for (const [sit, o] of order) {
-      const r = this.speaker.say(sit, this.handNo, o);
+      const r = this.speaker.say(sit, this.handNo, { ...o, facts });
       if (r) return r.text;
     }
     // idle chatter
-    if (this.affect.boredom > .45) { const r = this.speaker.say('bored', this.handNo, { p: .3 }); if (r) return r.text; }
-    if (this.affect.tilt > .45) { const r = this.speaker.say('tilt_rant', this.handNo, { p: .3 }); if (r) return r.text; }
-    if (this.traits.superstition > .5) { const r = this.speaker.say('superstition', this.handNo, { p: .05 }); if (r) return r.text; }
-    const r = this.speaker.say('small_talk', this.handNo, { p: .25 });
+    if (this.affect.boredom > .45) { const r = this.speaker.say('bored', this.handNo, { p: .3, facts }); if (r) return r.text; }
+    if (this.affect.tilt > .45) { const r = this.speaker.say('tilt_rant', this.handNo, { p: .3, facts }); if (r) return r.text; }
+    if (this.traits.superstition > .5) { const r = this.speaker.say('superstition', this.handNo, { p: .05, facts }); if (r) return r.text; }
+    const r = this.speaker.say('small_talk', this.handNo, { p: .25, facts });
     return r ? r.text : null;
   }
 
@@ -220,7 +222,7 @@ export class AP {
       case 'bonus':
         if (ev.kind === 'seven_deuce' && ev.seat === this.seat) this.pending.push(['seven_deuce', { p: 1 }]);
         break;
-      case 'hand_end': this.onHandEnd(ev); break;
+      case 'hand_end': this.onHandEnd(ev); this.handFacts = handFacts(this, ev); break;
     }
   }
 

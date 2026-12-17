@@ -64,7 +64,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 window.addEventListener('pagehide', () => checkpoint());
 setInterval(() => { if (typeof sit !== 'undefined' && sit && ui?.busy) checkpoint(); }, 4000);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const VERSION = 'v2.28.4';
+const VERSION = 'v2.28.5';
 const READ_LABEL = { bluffs_big: 'bluff with big bets', always_stabs: 'bet whenever checked to', folds_to_pressure: 'fold under pressure', calls_everything: 'call everything', raise_means_monster: 'only raise with monsters', big_means_strong: 'bet big when strong', snap_is_weak: 'act fast when weak', tight_player: 'only play premium hands' };
 
 const game = new Game();
@@ -776,7 +776,7 @@ async function rabbitYou() {
     $('table-msg').classList.add('why', 'light');
     const outcome = r.holes[0] ? rabbitOutcome(r.holes[0], r.board, [...r.board, ...r.cards]).kind : null;
     await sleep(700 * Math.max(.6, spd()));
-    const by = rabbitBystander(sit.aps, 0, Math.random, { always: true, outcome });
+    const by = rabbitBystander(sit.aps, 0, Math.random, { always: true, outcome, fee, won: !r.folded.has(0) });
     if (by?.text) { bubble(by.seat, by.text); addLog(`<span class="chat">${esc(name(by.seat))}: “${esc(by.text)}”</span>`); }
     await sleep(1600 * Math.max(.6, spd()));   // time to read it
   });
@@ -809,7 +809,7 @@ async function apRabbit(r, pick, fee) {
   const said = line ?? 'Huh.';   // the one who paid always reacts
   bubble(pick.seat, said); addLog(`<span class="chat">${esc(nm)}: “${esc(said)}”</span>`);
   await sleep(1400 * Math.max(.6, spd()));
-  if (Math.random() < .5) { const by = rabbitBystander(sit.aps, pick.seat); if (by?.text) { bubble(by.seat, by.text); addLog(`<span class="chat">${esc(name(by.seat))}: “${esc(by.text)}”</span>`); await sleep(1400 * Math.max(.6, spd())); } }
+  if (Math.random() < .5) { const by = rabbitBystander(sit.aps, pick.seat, Math.random, { fee }); if (by?.text) { bubble(by.seat, by.text); addLog(`<span class="chat">${esc(name(by.seat))}: “${esc(by.text)}”</span>`); await sleep(1400 * Math.max(.6, spd())); } }
   await sleep(400 * Math.max(.6, spd()));
 }
 function hideControls() { $('pre-row')?.classList.add('hidden'); $('quick').classList.add('hidden'); $('action-row').classList.add('hidden'); $('bet-panel').classList.add('hidden'); $('showmuck').classList.add('hidden'); }

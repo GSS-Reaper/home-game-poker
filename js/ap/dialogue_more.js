@@ -14,11 +14,11 @@ export const MORE = {
     quiet: ['Mm.', 'Good game so far.'],
   },
   win_needle: {
-    any: ['I\'ll take that.', 'Come to me, chips.', 'Nice of you all.'],
+    any: ['I\'ll take that.', 'Come to me, chips.', 'Nice of you all.', 'Nice of you.'],
     friendly: ['Somebody pinch me!', 'I\'m buying the pizza next time.'],
     gruff: ['About time something went right.'],
     cocky: ['Like taking candy.', 'Read you like a book.'],
-    warm: ['Well, isn\'t that nice.'],
+    warm: ['Well, isn\'t that nice.', 'Thank you, dear.'],
     cool: ['Thanks.', 'Appreciated.'],
     oldtimer: ['Slow and steady.'],
   },

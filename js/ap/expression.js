@@ -4,6 +4,7 @@ import { alienLines } from '../app/aliens.js';
 // nothing repeats soon, one table-level "director" so the table never gets noisy.
 import { BANK } from './dialogue.js';
 import { mergeInto } from './dialogue_more.js';
+import { lineFits } from './linefacts.js';
 mergeInto(BANK);
 
 const clamp = (x, lo = 0, hi = 1) => Math.max(lo, Math.min(hi, x));
@@ -103,10 +104,16 @@ export class Speaker {
     const bag = (this.bags[sit] ??= []);
     if (!bag.length) { const idx = [...pool.keys()]; this.bags[sit] = rng.shuffle(idx); }
     let text = null;
-    for (let tries = 0; tries < 4 && this.bags[sit].length; tries++) {
-      const cand = pool[this.bags[sit].pop()];
+    // lines that don't fit this hand go back in the bag for another time
+    const unfit = [];
+    for (let tries = 0; tries < 4 && this.bags[sit].length;) {
+      const i = this.bags[sit].pop(), cand = pool[i];
+      if (cand && !lineFits(cand, opts.facts)) { unfit.push(i); continue; }
+      tries++;
       if (cand && !this.recentLines.includes(cand) && !(ap.director?.wasRecent(cand))) { text = cand; break; }
     }
+    if (!text && !this.bags[sit].length) this.bags[sit] = rng.shuffle([...pool.keys()]);   // only misfits left: start a fresh bag for next time
+    else this.bags[sit].unshift(...unfit);
     if (!text) return null;
     if (ap.director && !opts.force && !ap.director.allow(tier)) return null;
     this.lastSaid[sit] = hand; this.lastAny = hand;
@@ -126,7 +133,7 @@ export function actionLine(ap, d, view, rng) {
   if (d.kind === 'raise') {
     if (d.cls === 'nuts' || d.cls === 'strong') {
       // actors (mid-skill, ego) sometimes misdirect ("I'm on a draw") — Elwood: weak talk = strong
-      if (ap.skill > .3 && ap.skill < .7 && ap.char.traits.ego > .5 && rng.next() < .35) return sp.say('bet_weak', h, { p: .6 });
+      if (ap.skill > .3 && ap.skill < .7 && ap.char.traits.ego > .5 && rng.next() < .35) return sp.say('bet_weak', h, { p: .6, facts: { opps: view.canAct?.filter(s => s !== ap.seat).length ?? 0 } });
       return sp.say('bet_strong', h, { p: .7 });
     }
     if (d.cls === 'air') return sp.say('bet_bluff_polite', h, { p: .35 });
