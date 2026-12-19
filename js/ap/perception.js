@@ -16,11 +16,15 @@ export const preflopEq = hole => PREFLOP[handKey(hole)][0];
 export function perceivedPreflop(ap, hole, rng) {
   let p = preflopPct(hole);
   const key = handKey(hole), [ra, rb, k] = key.split(',');
-  const s = ap.skill;
-  if (k === 's') p += .03 + .06 * (1 - s);                    // suited looks prettier
-  if (+ra === 12) p += .06 * (1 - s);                          // "any ace"
-  if (+ra >= 9 && +rb >= 9) p += .03 * (1 - s);                // two pictures
-  if (k === 'p' && +ra <= 5) p += .05 * (1 - s);               // small pairs "could hit a set"
+  const s = ap.skill, L = ap.char.likes ?? {};
+  if (k === 's') p += (.03 + .06 * (1 - s)) * (L.suited ?? 1);          // suited looks prettier
+  if (+ra === 12) p += .06 * (1 - s) * (L.ace ?? 1);                     // "any ace"
+  if (+ra >= 9 && +rb >= 9) p += .03 * (1 - s) * (L.faces ?? 1);         // two pictures
+  if (k === 'p' && +ra <= 5) p += .05 * (1 - s) * (L.smallPairs ?? 1);   // small pairs "could hit a set"
+  if (k === 'p' && L.pairs) p += L.pairs * (+ra <= 8 ? 1 : .4);          // set miners: any pair
+  if (k === 's' && L.connectors && +ra - +rb <= 2 && +ra - +rb >= 1 && +rb >= 2) p += L.connectors;   // suited cards close together
+  if (+ra === 11 && L.kings) p += L.kings;                               // "any king"
+  if (ap.char.petHands?.includes(`${ra},${rb}`)) p += .45;               // a pet hand: plays it whatever happens
   p += rng.gauss(0, .05 * (1 - s));
   return Math.max(0, Math.min(1, p));
 }

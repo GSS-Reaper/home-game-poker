@@ -56,10 +56,22 @@ function rangeFloors(ap, view) {
 // ------------------------------------------------------------- main entry
 export function decide(ap, view, rng) {
   ap.traceReasons = [];
+  ap._sm = stackMods(ap, view);
   return view.street === 'preflop' ? preflop(ap, view, rng) : postflop(ap, view, rng);
 }
 
-function eff(ap, k) { return clamp(ap.char.base[k] + (ap.offsets[k] || 0) + (ap.affect.mods()[k] || 0)); }
+function eff(ap, k) { return clamp(ap.char.base[k] + (ap.offsets[k] || 0) + (ap.affect.mods()[k] || 0) + (ap._sm?.[k] || 0)); }
+const dial = (ap, k, dflt) => ap.char.dials?.[k] ?? dflt;
+/** stack-driven style (styles.js): a bully with a big stack raises and bluffs more; a clinger with a short stack tightens */
+function stackMods(ap, view) {
+  const st = dial(ap, 'stack', 'normal'); if (st === 'normal') return null;
+  const live = view.stacks.filter(x => x > 0), avg = live.reduce((a, b) => a + b, 0) / Math.max(1, live.length);
+  const rel = view.stacks[ap.seat] / Math.max(1, avg), bbs = view.stacks[ap.seat] / view.bb;
+  if (st === 'bully' && rel > 1.3) { const k = Math.min(1, (rel - 1.3) / 1); return { looseness: .12 * k, aggression: .15 * k, bluff: .15 * k, steal: .2 * k }; }
+  if (st === 'clinger' && bbs < 18) return { looseness: -.06, aggression: -.1 };
+  if (st === 'shover' && bbs < 25) return { looseness: .05, aggression: .1 };
+  return null;
+}
 function roundAmt(ap, x, view) {
   const step = ap.char.roundTo === 1 ? 1 : Math.max(1, Math.round(view.bb * ap.char.roundTo / 10));
   return Math.max(1, Math.round(x / step) * step);
@@ -69,7 +81,7 @@ function roundAmt(ap, x, view) {
 function preflop(ap, view, rng) {
   const s = perceivedPreflop(ap, view.hole, rng);
   const pct = preflopPct(view.hole);
-  const L = eff(ap, 'looseness'), Agg = eff(ap, 'aggression');
+  const L = eff(ap, 'looseness'), Agg = clamp(eff(ap, 'aggression') + dial(ap, 'aggPre', 0));
   const bb = view.bb, acts = handActions(view);
   const raises = acts.filter(e => e.action === 'raise');
   const limpers = acts.filter(e => e.action === 'call' && !raises.length);
@@ -97,12 +109,16 @@ function preflop(ap, view, rng) {
       const fold = blinds.reduce((p, b) => p * (.5 * ap.model(b).get('foldToSteal') + .5 * (1 - ap.model(b).get('vpip'))), 1);
       const tightBlind = blinds.some(b => ap.model(b).has('tight_player'));
       need -= posAware * (.9 * (fold - .3) + (tightBlind ? .08 : 0));
+      const thief = dial(ap, 'steal', 0) + (ap._sm?.steal || 0);
+      if (thief) { need -= thief * (pos - .4) * 1.6; if (thief > .1) reasons.push('likes to steal the blinds'); }
       if (posAware > .5 && fold > .35) reasons.push('blinds look easy to steal from');
     }
     const pEnter = sig((s - need) / T);
     const limpPref = clamp(eff(ap, 'limp') - .5 * Math.max(0, s - .85) - (firstIn && pos >= .6 ? .4 * posAware : 0));
     const raiseNeed = need + (1 - need) * (1 - (1 - limpPref) * (.3 + .65 * Agg));
-    const pRaise = sig((s - raiseNeed) / T) * clamp(.35 + 1.3 * Agg + (big ? .4 : 0));   // recs mostly limp
+    let pRaise = sig((s - raiseNeed) / T) * clamp(.35 + 1.3 * Agg + (big ? .4 : 0));   // recs mostly limp
+    const iso = dial(ap, 'iso', 0);
+    if (iso && limpers.length) { pRaise = clamp(pRaise + iso * sig((s - need) / T)); if (pRaise > .5) reasons.push('raising the limpers to get heads-up'); }
     const limpReraise = sigs.includes('S14') && big && pos < .5 && firstIn && rng.next() < .6;
     if (view.toCall === 0) { // big blind option
       kind = rng.next() < pRaise * .7 && !limpReraise ? 'raise' : 'check';
@@ -115,8 +131,9 @@ function preflop(ap, view, rng) {
     if (kind === 'raise') {
       const rec = ap.skill < .55;
       let x = rec ? 4 + rng.uniform(0, 1.2) : 2.7 + rng.uniform(0, .7);
-      x += limpers.length * (rec ? 1 : 1);
+      x += limpers.length * (1 + (iso ? .8 : 0)) + dial(ap, 'openSize', 0);
       if (rec && big && ap.char.skill < .45) x += 1.5;                 // size tell: bigger with premiums
+      if (rng.next() < dial(ap, 'minRaise', 0) && view.toCall > 0) x = 2 + limpers.length * .5;   // the min-raiser
       to = roundAmt(ap, x * bb, view);
     }
   } else {
@@ -125,13 +142,13 @@ function preflop(ap, view, rng) {
     const m = ap.model(r.seat);
     const sizeBB = r.to / bb;
     const nR = raises.length;
-    let callNeed = need + .06 + .03 * Math.min(10, sizeBB / 2.5) + .07 * (nR - 1);
+    let callNeed = need + .06 + .03 * Math.min(10, sizeBB / 2.5) * (1 - dial(ap, 'priceBlind', 0)) + .07 * (nR - 1);
     if (ap.char.traits.level >= 1 || ap.skill > .4) callNeed += .35 * ((1 - m.get('pfr')) - .88);
     if (m.has('tight_player')) callNeed += .05;
     callNeed -= .045 * (1 - ap.skill) * (limpersBefore(acts, r) > 0 || view.inHand.length > 3 ? 1.4 : 1);   // amateurs love to see flops, more so in family pots
     callNeed -= .45 * (eff(ap, 'stick') - .5) * .3;
     callNeed -= .12 * ap.rel(r.seat).grudge;
-    if (view.seat === view.bbSeat) callNeed -= .05;                    // "but I was in the big blind!"
+    if (view.seat === view.bbSeat) callNeed -= .05 * dial(ap, 'bbDefend', 1);   // "but I was in the big blind!"
     const price = view.toCall / (view.pot + view.toCall);
     const pCall = sig((s - callNeed) / T);
     // re-raise: recreational players only with premiums; regulars a little lighter, sometimes as a bluff
@@ -145,6 +162,8 @@ function preflop(ap, view, rng) {
     kind = x < pRaise ? 'raise' : rng.next() < pCall ? 'call' : 'fold';
     if (kind === 'fold' && price < .2 && s > .2) kind = 'call';         // pot odds sanity
     if (kind === 'raise') to = roundAmt(ap, r.to * (nR === 1 ? 3 + rng.uniform(0, .6) : 2.3 + rng.uniform(0, .4)), view);
+    const jam = dial(ap, 'jam', 0);
+    if (jam && (kind === 'raise' || (kind === 'call' && s > .88)) && s > .8 && rng.next() < jam) { kind = 'raise'; to = view.maxTo; reasons.push('loves to move all-in'); }
     // calling off a big chunk of the stack needs conviction (fear of busting, Report 1)
     const stack = view.stacks[ap.seat];
     if ((kind === 'call' || kind === 'raise') && view.toCall > .35 * stack && stack / bb > 15) {
@@ -154,7 +173,9 @@ function preflop(ap, view, rng) {
   }
   // short stack: shove or fold rather than limp/raise small
   const stackBB = (view.stacks[ap.seat] + view.myStreetBet) / bb;
-  if (kind === 'raise' && (stackBB < 14 || to >= .4 * (view.maxTo))) to = view.maxTo;
+  const shoveAt = { shover: 24, clinger: 8 }[dial(ap, 'stack', 'normal')] ?? 14;
+  if (kind === 'raise' && (stackBB < shoveAt || to >= .4 * (view.maxTo))) to = view.maxTo;
+  if (shoveAt === 24 && stackBB < 24 && kind === 'call' && raises.length && s > .75) { kind = 'raise'; to = view.maxTo; reasons.push('loves to move all-in'); }
   if (kind === 'raise') ap.handState.pfr = true;
   ap.handState.preflopStrength = s;
   return { kind, to, E: s, cls: pct > .9 ? 'strong' : pct > .6 ? 'medium' : 'air', difficulty: Math.abs(s - need) < .05 ? .7 : .3, reasons };
@@ -185,7 +206,9 @@ function postflop(ap, view, rng) {
   const target = agg && agg.seat !== ap.seat ? agg.seat : opps.length === 1 ? opps[0] : null;
   const tm = target != null ? ap.model(target) : null;
   const rel = target != null ? ap.rel(target) : null;
-  const friendSoft = rel && rel.friendship > .7 && !multi;
+  const soft = dial(ap, 'soft', 1);
+  const friendSoft = rel && rel.friendship > (soft > 1 ? .45 : .7) && !multi;
+  const exploitK = dial(ap, 'exploit', 1);
 
   // ---- reads on the bettor (only for players who think about others)
   let Ecall = E;
@@ -231,14 +254,22 @@ function postflop(ap, view, rng) {
         if (iAmPfr && street === 'flop') pBet = eff(ap, 'cbet') * (multi ? .45 : 1) * (tex.wet > .6 ? .8 : 1);
         else if (iAmPfr && ap.handState.barreled) pBet = eff(ap, 'barrel') * (sigs.includes('S11') ? .3 : 1);
         else pBet = (Bl * (multi ? .25 : .6) + (view.positionRank > .6 && !multi ? .12 : 0)) * (river ? .75 : 1);
+        if (sigs.includes('S18') && !multi && !iAmPfr && view.positionRank > .5) pBet = Math.max(pBet, .55);   // stabs when checked to
+        if (river) pBet *= dial(ap, 'riverBluff', 1);
       }
     }
+    // style lines (styles.js): betting every flop as the raiser, slowplaying, leading into the raiser, finishing a float
+    if (dial(ap, 'cbetAll', 0) && iAmPfr && street === 'flop') pBet = Math.max(pBet, eff(ap, 'cbet') * (multi ? .7 : 1));
+    const sp = dial(ap, 'slowplay', 0);
+    if (sp && !river && (cls === 'nuts' || cls === 'strong') && rng.next() < sp) { pBet *= .2; if (!multi) ap.handPlan = 'check_raise'; reasons.push('slowplaying a big hand'); }
+    if (sigs.includes('S17') && !iAmPfr && pfr != null && street === 'flop' && view.positionRank < .5 && (cls === 'strong' || cls === 'medium') && opps.includes(pfr) && view.canAct.includes(pfr)) { pBet = Math.max(pBet, .7); reasons.push('leading out because the flop hit'); }
+    if (sigs.includes('S19') && ap.handState.floated && street === 'turn' && !multi && (cls === 'air' || cls === 'draw' || cls === 'medium')) { pBet = Math.max(pBet, .78); reasons.push('taking it away on the turn'); }
     if (scaryRiver) pBet *= sigs.includes('S16') ? .25 : .55;                                     // river fear (S16)
     if (sigs.includes('S8') && (cls === 'strong' || cls === 'nuts') && !multi && rng.next() < .5 && opps.some(s => view.canAct.includes(s))) { pBet *= .3; ap.handPlan = 'check_raise'; }
     // exploit a known folder: bet more when the opponents left have shown they give up
     const folders = opps.filter(o => ap.model(o).has('folds_to_pressure')).length;
-    if (folders && folders === opps.length && cls !== 'nuts' && cls !== 'strong') { pBet += .3 * (.4 + skill * .6); reasons.push(opps.length === 1 && opps[0] === ap.humanSeat ? 'thinks you fold too much' : 'thinks they fold too much'); }
-    if (friendSoft && (cls === 'air' || cls === 'medium')) pBet *= .4;                           // soft play (R140)
+    if (folders && folders === opps.length && cls !== 'nuts' && cls !== 'strong') { pBet += .3 * (.4 + skill * .6) * exploitK; reasons.push(opps.length === 1 && opps[0] === ap.humanSeat ? 'thinks you fold too much' : 'thinks they fold too much'); }
+    if (friendSoft && (cls === 'air' || cls === 'medium' || (soft > 1 && cls === 'strong'))) pBet *= soft > 1 ? .2 : .4;   // soft play (R140)
     pBet = clamp(pBet + (ap.offsets.betMore || 0), .02, .97);
     pi.check = 1 - pBet; pi.bet = pBet;
   } else {
@@ -252,6 +283,10 @@ function postflop(ap, view, rng) {
       case 'medium': pf = curve * (sigs.includes('S15') ? .55 : 1); pr = .03 * Agg; break;
       case 'draw': pf = curve * (.5 + .6 * (ap.char.traits.probSensitivity - .6)); pr = Agg > .55 ? .25 * Agg : .03; break;
       default: pf = clamp(curve * 1.5 + .18, .68, .97); pr = Bl > .4 ? .08 * Bl : .01;
+    }
+    // the float: call a flop bet in position with little, planning to take the pot on the turn
+    if (sigs.includes('S19') && street === 'flop' && !multi && view.positionRank > .5 && (cls === 'air' || cls === 'draw') && ratio <= .8 && rng.next() < .6) {
+      pf *= .35; ap.handState.floated = true; reasons.push('floating to take it away later');
     }
     if (ap.handPlan === 'check_raise' && (cls === 'strong' || cls === 'nuts')) pr = .85;
     if (ap.char.raiseGate && made < 2 && cls !== 'nuts') pr *= .2;                               // raise gate (R123)
@@ -286,8 +321,8 @@ function postflop(ap, view, rng) {
     let callLight = live.reduce((a, s) => a + ap.model(s).get('callLight'), 0) / live.length;
     for (const s of live) {
       const m = ap.model(s);
-      if (m.has('folds_to_pressure')) { fBase += .14; reasons.push(`thinks ${s === ap.humanSeat ? 'you fold' : 'they fold'} too much`); }
-      if (m.has('calls_everything')) { fBase -= .2; callLight += .2; }
+      if (m.has('folds_to_pressure')) { fBase += .14 * exploitK; reasons.push(`thinks ${s === ap.humanSeat ? 'you fold' : 'they fold'} too much`); }
+      if (m.has('calls_everything')) { fBase -= .2 * exploitK; callLight += .2 * exploitK; }
     }
     const sizes = betSizes(ap, view, cls, rng, { facing, street, multi, tex, iAmPfr, tilt });
     for (const { to, x, label } of sizes) {
@@ -302,7 +337,7 @@ function postflop(ap, view, rng) {
       let ev = (f * pot + (1 - f) * (Ec * (pot + oppAdd) - lam * (1 - Ec) * addAmt)) / P;
       if (to >= view.maxTo * .9) ev -= bustFear * (1 - E) * 2.6;
       if ((cls === 'medium' || cls === 'draw' || cls === 'air') && addAmt >= .45 * stack && stack / view.bb >= 15) ev -= .3 * (1 - .5 * tilt);
-      if (ratio > 1.6 && !(sigs.includes('S4') && cls === 'nuts')) ev -= .1 * (ratio - 1.6) * (1 - tilt);
+      if (ratio > 1.6 && !(sigs.includes('S4') && cls === 'nuts') && label !== 'jam') ev -= .1 * (ratio - 1.6) * (1 - tilt);
       let extra = 0;
       if (friendSoft && E < .5) extra -= .3;
       if (target != null && ap.rel(target).rivalry > .3 && E < .4) extra += .05 * ap.rel(target).rivalry;   // rivalry → risk
@@ -346,7 +381,8 @@ function betSizes(ap, view, cls, rng, c) {
     if (sigs.includes('S12') && (cls === 'medium' || cls === 'draw') && !c.iAmPfr && view.street === 'flop') { x = .3 + rng.uniform(0, .15); label = 'S12'; }
     if (sigs.includes('S6') && cls === 'strong' && c.tex.wet > .5) { x = Math.max(x, .7 + rng.uniform(0, .2)); label = 'S6'; }
   }
-  if (rng.next() < .08) { x = rng.uniform(.3, 1); label = 'off-pattern'; }                    // 5–10% off-pattern (R129)
+  const oneSize = ap.char.sizingStyle === 'one_size';
+  if (rng.next() < (oneSize ? .03 : .08)) { x = rng.uniform(.3, 1); label = 'off-pattern'; }   // 5–10% off-pattern (R129)
   x *= 1 + .5 * c.tilt;                                                                          // tilt breaks conventions (R132)
   if (ap.char.skill < .3 && rng.next() < .1) x = rng.pick([.1, 2.2, 2.8]);                       // beginner min-bets / wild overbets (R131)
   const toFor = f => Math.round(view.currentBet + f * (P + (view.currentBet ? view.currentBet - view.myStreetBet : 0)));
@@ -359,6 +395,7 @@ function betSizes(ap, view, cls, rng, c) {
     out.push({ to: fix(view.currentBet * (2.5 + rng.uniform(0, 1)) + (pot - view.currentBet) * .3), x: 1, label });
   } else {
     out.push({ to: fix(toFor(x)), x, label });
+    if (oneSize && label !== 'off-pattern') return out.filter(o => o.to > view.currentBet);
     // the alternative size keeps the player's honesty: amateurs only go BIGGER with good hands and go smaller with
     // weak ones (otherwise bluffs drift to the bigger, more fold-inducing size and "big bet = strong" stops being true)
     const amateur = ap.char.skill < .55 && label !== 'reversed' && rng.next() < .7;   // not always: tells stay 55–80% reliable
@@ -366,7 +403,8 @@ function betSizes(ap, view, cls, rng, c) {
     out.push({ to: fix(toFor(alt)), x: alt, label: 'alt' });
   }
   const allinRatio = (view.maxTo - view.myStreetBet) / Math.max(1, pot);
-  if (allinRatio <= 1.2 || c.tilt > .6 || (sigs.includes('S4') && cls === 'nuts' && allinRatio <= 6)) out.push({ to: view.maxTo, x: allinRatio, label: 'all-in' });
+  const jammer = (ap.char.dials?.jam ?? 0) > 0 && (cls === 'nuts' || cls === 'strong' || (cls === 'draw' && rng.next() < .5));
+  if (allinRatio <= 1.2 || c.tilt > .6 || (sigs.includes('S4') && cls === 'nuts' && allinRatio <= 6) || (jammer && allinRatio <= 5)) out.push({ to: view.maxTo, x: allinRatio, label: jammer ? 'jam' : 'all-in' });
   const seen = new Set();
   return out.filter(o => o.to > view.currentBet && !seen.has(o.to) && seen.add(o.to));
 }
@@ -382,7 +420,7 @@ export function tourneyPressure(ap, view) {
   const rel = me / avg;
   if (rel < .45) return 0;                    // desperate: must gamble
   const base = away === 1 ? 1 : .45;
-  return base * clamp(1.3 - .45 * rel, .2, 1) * (.6 + .4 * ap.char.traits.lossSensitivity);
+  return Math.min(1, base * clamp(1.3 - .45 * rel, .2, 1) * (.6 + .4 * ap.char.traits.lossSensitivity) * (ap.char.dials?.bubble ?? 1));
 }
 
 function limpersBefore(acts, raise) { let n = 0; for (const a of acts) { if (a === raise) break; if (a.action === 'call') n++; } return n; }

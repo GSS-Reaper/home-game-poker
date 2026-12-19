@@ -2,7 +2,7 @@
 // tournament ladder, and running a table (cash game or tournament). Saved in localStorage.
 import { Table } from '../engine/table.js';
 import { RNG } from '../engine/cards.js';
-import { defaultRoster, newcomer, pickTable, makeCharacter, ARCHETYPES, EXTRAS, AUTHORED } from '../ap/cast.js';
+import { defaultRoster, newcomer, pickTable, makeCharacter, upgradeChar, ARCHETYPES, EXTRAS, AUTHORED } from '../ap/cast.js';
 import { AP } from '../ap/player.js';
 import { Director } from '../ap/expression.js';
 import { VENUES, venueForBankroll } from './venues.js';
@@ -67,6 +67,10 @@ export class Game {
     const known = new Set([...EXTRAS.map(e => e.name), 'Dot', 'Gus', 'Priya', 'Marty', 'Lena', 'Ray', 'Sol', 'Tomás', 'Bev', 'Hank', 'Keisha', 'Walt', 'Mei', 'Duke', 'Rosa', 'Eli']);
     s.roster = s.roster.filter(r => known.has(r.char.name) || (r.relations?.[s.settings.humanName]?.sessions ?? 0) >= 2);
     for (const r of s.roster) { const ex = EXTRAS.find(e => e.name === r.char.name); if (ex) r.char.look = { ...ex.look }; }
+    // v2.30: everyone gets a specific playing style and personal quirks. Name, face, skill and voice stay;
+    // memories, reads, feelings and what they've learned are stored outside `char` and are kept as they are.
+    const taken = new Set(s.roster.filter(r => r.char.styleV >= 2).map(r => r.char.arch));
+    for (const r of s.roster) if (!(r.char.styleV >= 2)) r.char = upgradeChar(r.char, taken);
     this.s = s;
     this.save();
   }
@@ -101,13 +105,13 @@ export class Game {
   /** make sure the roster can field a table at this difficulty; grow it with newcomers if needed */
   ensureCoverage(target) {
     const chars = this.s.roster.map(r => r.char);
-    const used = new Set(chars.map(c => c.name));
+    const used = new Set(chars.map(c => c.name)), taken = new Set(chars.map(c => c.arch));
     const near = chars.filter(c => Math.abs(c.skill - target) < .15).length;
     let add = Math.max(0, 6 - near);
     while (add-- > 0) {
       const arch = target > .7 ? this.rng.pick(['grinder', 'grinder', 'thinker', 'omc']) : target > .5 ? this.rng.pick(['grinder', 'omc', 'thinker', 'weaktight', 'lagfish']) : null;
       const lo = Math.max(.08, target - .12), hi = Math.min(.95, target + .12);
-      const c = newcomer(this.rng, used, arch, this.rng.uniform(lo, hi));
+      const c = newcomer(this.rng, used, arch, this.rng.uniform(lo, hi), taken);
       this.s.roster.push({ char: c });
     }
   }
@@ -120,8 +124,8 @@ export class Game {
       if (cand.length) { const out = this.rng.pick(cand); this.s.roster.splice(r.indexOf(out), 1); }
     }
     if (this.rng.chance(.3)) {
-      const used = new Set(r.map(x => x.char.name));
-      this.s.roster.push({ char: newcomer(this.rng, used) });
+      const used = new Set(r.map(x => x.char.name)), taken = new Set(r.map(x => x.char.arch));
+      this.s.roster.push({ char: newcomer(this.rng, used, null, null, taken) });
     }
   }
   pickOpponents(target, n = 5) {

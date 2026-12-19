@@ -33,7 +33,7 @@ export function apWantsRabbit({ hand, aps, stacks, bb, fee, cooldown, rng = Math
     if (stacks[f.seat] < Math.max(fee * 4, bb * 10)) continue;
     const put = hand.events.some(e => e.seat === f.seat && e.type === 'action' && (e.action === 'call' || e.action === 'raise' || e.action === 'bet'));
     if (f.street === 'preflop' && !put) continue;   // nobody pays to see a board for a hand they never played
-    let p = (CURIOUS[ap.char.arch] ?? .12) * (f.street === 'preflop' ? .5 : 1.2);
+    let p = (CURIOUS[ap.char.family ?? ap.char.arch] ?? .12) * (f.street === 'preflop' ? .5 : 1.2);
     p *= (1 + .6 * (ap.affect?.tilt ?? 0)) * (.8 + .4 * (ap.traits?.chattiness ?? .5));
     if (fee === 0) p *= 1.5;
     const roll = rng();
@@ -67,9 +67,9 @@ const ANY = ['Huh. Interesting.', 'There you go.', 'Well, now we know.'];
  *  (outcome = what it would have done for the payer: 'hit' | 'pair' | 'miss'). */
 export function rabbitBystander(aps, payerSeat, rng = Math.random, { always = false, outcome = null, won = false, fee = 0 } = {}) {
   const pool = aps.map((ap, i) => ({ ap, seat: i + 1 })).filter(x => x.seat !== payerSeat && x.ap?.char && x.ap.char.voice !== 'alien');
-  const scoffer = pool.find(x => SCOFFERS.has(x.ap.char.arch));
+  const scoffer = pool.find(x => SCOFFERS.has(x.ap.char.family ?? x.ap.char.arch));
   if (scoffer && fee > 0 && !won && rng() < .3) return { seat: scoffer.seat, text: rabbitLine('scoff', scoffer.ap) };
-  const greedy = pool.find(x => x.ap.char.arch === 'gambler' || x.ap.char.arch === 'lagfish');
+  const greedy = pool.find(x => ['gambler', 'lagfish'].includes(x.ap.char.family ?? x.ap.char.arch));
   if (greedy && fee > 0 && rng() < .15) return { seat: greedy.seat, text: rabbitLine('thanks', greedy.ap) };
   if (!always || !pool.length) return null;
   // the chattiest person at the table reacts
