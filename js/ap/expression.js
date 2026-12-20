@@ -97,6 +97,9 @@ export function addressYou(text, name) {
 
 // ------------------------------------------------------------------ speaker
 // Each AP keeps its own shuffle-bags and cooldowns (saved, so lines don't repeat across sessions).
+// lines spoken to the whole table; skipped when only one other player is still in the hand
+const GROUP = /,\s*all\b|\b(everyone|everybody|y'all|you all|folks|guys)\b|who's awake/i;
+
 export class Speaker {
   constructor(ap) {
     this.ap = ap;
@@ -133,7 +136,8 @@ export class Speaker {
     if (!bag.length) { const idx = [...pool.keys()]; this.bags[sit] = rng.shuffle(idx); }
     let text = null;
     for (let tries = 0; tries < 4 && this.bags[sit].length; tries++) {
-      const cand = pool[this.bags[sit].pop()];
+      const i = this.bags[sit].pop(), cand = pool[i];
+      if (cand && opts.solo && GROUP.test(cand)) { tries--; continue; }   // "Good luck, all" needs 2+ others in the hand (back when the bag refills)
       if (cand && !this.recentLines.includes(cand) && !(ap.director?.wasRecent(cand))) { text = cand; break; }
     }
     if (!text) return null;
@@ -149,7 +153,8 @@ export class Speaker {
 
 /** what an AP says while acting (verbal tells: strong talk ≈ strong, polite/quiet ≈ bluff, "I'm on a draw" ≈ strong) */
 export function actionLine(ap, d, view, rng) {
-  const sp = ap.speaker, h = view.hand;
+  const sp0 = ap.speaker, h = view.hand, solo = (view.inHand?.length ?? 3) <= 2;
+  const sp = { say: (sit, hand, o = {}) => sp0.say(sit, hand, { ...o, solo }) };
   const vsHuman = d.target === ap.humanSeat;
   const rel = d.target != null ? ap.rel(d.target) : null;
   if (d.kind === 'raise') {
