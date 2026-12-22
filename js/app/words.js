@@ -9,7 +9,7 @@ export const list = xs => xs.length <= 1 ? (xs[0] ?? '') : xs.slice(0, -1).join(
 export function oneIn(p) {
   if (p >= .93) return 'almost every time';
   if (p >= .56) return `about ${Math.round(p * 10)} times in 10`;
-  if (p >= .45) return 'about half the time';
+  if (p >= .444) return 'about half the time';
   if (p < .04) return 'almost never';
   const n = 1 / p; return `about 1 time in ${n < 4 ? (Math.round(n * 2) / 2).toString().replace('.5', '½') : Math.round(n)}`;
 }

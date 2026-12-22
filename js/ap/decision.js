@@ -3,7 +3,7 @@
 // π_arch is "what a person like me does here" (the human anchor); recreational players lean on it,
 // regulars lean on EV. Softmax with mood-adjusted consistency; a sanity floor stops absurd blunders.
 // Bet sizes come from each AP's sizing policy by hand class, which is where betting tells come from.
-import { perceivedPreflop, preflopPct, perceivedEquity, handClass, boardTexture, drawInfo } from './perception.js';
+import { perceivedPreflop, preflopPct, isPremium, perceivedEquity, handClass, boardTexture, drawInfo } from './perception.js';
 import { evaluate, category, rank } from '../engine/cards.js';
 import { HYPOTHESES } from './mind.js';
 
@@ -90,7 +90,7 @@ function preflop(ap, view, rng) {
   const sigs = ap.char.signatures;
   const consistency = clamp(ap.char.traits.beta / 8 + ap.affect.mods().consistency * .5, .15, 1.2);
   const T = .025 + .07 * (1.2 - consistency);
-  const big = pct >= .97; // QQ+, AK-ish
+  const big = isPremium(view.hole);
   let need = 1 - .9 * L - .16 * posAware * (pos - .5) * 2;
   const reasons = ap.traceReasons;
   // short-handed: everyone opens up (skilled players most); bubble: medium stacks tighten up

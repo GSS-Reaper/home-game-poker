@@ -80,6 +80,13 @@ export class Log {
     const db = await this.dbp; if (!db) return 0;
     return new Promise(r => { const q = db.transaction(STORE).objectStore(STORE).count(); q.onsuccess = () => r(q.result); q.onerror = () => r(0); });
   }
+  /** keep the logs from growing without end: past `max` entries the oldest go, except your flags */
+  async prune(max = 6000) {
+    const over = (await this.count()) - max; if (over < 200) return;
+    const db = await this.dbp;
+    await new Promise(r => { const tx = db.transaction(STORE, 'readwrite'); let n = over; tx.oncomplete = tx.onerror = r;
+      tx.objectStore(STORE).openCursor().onsuccess = e => { const c = e.target.result; if (!c || n <= 0) return; if (c.value.kind !== 'flag') { c.delete(); n--; } c.continue(); }; });
+  }
   async clear() {
     const db = await this.dbp; if (!db) return;
     await new Promise(r => { const tx = db.transaction(STORE, 'readwrite'); tx.objectStore(STORE).clear(); tx.oncomplete = r; });
@@ -91,7 +98,7 @@ export class Log {
     const text = JSON.stringify({ exportedAt: new Date().toISOString(), app: 'Home Game Poker v2', ...extra, entries });
     const name = `poker-logs-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.txt`;
     const file = new File([text], name, { type: 'text/plain' });
-    return { text, name, file, hands: entries.filter(e => e.type === 'hand').length, kb: Math.round(text.length / 1024) };
+    return { text, name, file, hands: entries.filter(e => e.kind === 'hand').length, kb: Math.round(text.length / 1024) };
   }
   // step 2 (must run straight from a tap, or iPhones block it): open the share sheet
   share(prep) {

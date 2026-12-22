@@ -41,7 +41,7 @@ export class Memory {
     const got = [];
     for (const e of cands.sort((a, b) => this.activation(b) - this.activation(a))) {
       if (got.length >= k) break;
-      if (rng.next() < this.recallP(e)) { got.push(e); e.t.push(this.clock); }
+      if (rng.next() < this.recallP(e)) { got.push(e); e.t.push(this.clock); if (e.t.length > 12) e.t.splice(1, 1); }   // keeps when it happened and the latest dozen times it came to mind
     }
     return got;
   }

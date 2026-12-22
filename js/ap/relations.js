@@ -22,8 +22,8 @@ export class Relation {
     if (ex) { ex.value = Math.max(-40, Math.min(40, ex.value + value / 2)); ex.sessionsLeft = Math.max(ex.sessionsLeft, sessions); }
     else this.mods.push({ key, label, value, sessionsLeft: sessions });
   }
-  endSession() {
-    this.sessions++;
+  endSession(met = true) {
+    if (met) this.sessions++;        // only nights they were actually at the same table
     for (const m of this.mods) m.sessionsLeft--;
     this.mods = this.mods.filter(m => m.sessionsLeft > 0 || m.permanent);
     this.grudge *= .6;

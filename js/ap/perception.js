@@ -12,6 +12,9 @@ export function handKey(hole) {
 export const preflopPct = hole => PREFLOP[handKey(hole)][1];
 export const preflopEq = hole => PREFLOP[handKey(hole)][0];
 
+/** the hands people wait for: a pair of tens or better, or ace-king */
+export const isPremium = (hole, pair = 8) => { const a = hole[0] >> 2, b = hole[1] >> 2; return a === b ? a >= pair : a + b === 23; };
+
 /** 0..1 "how good does this feel", with personal biases and skill-scaled noise. */
 export function perceivedPreflop(ap, hole, rng) {
   let p = preflopPct(hole);

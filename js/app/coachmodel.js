@@ -274,9 +274,9 @@ export class YouModel {
   /** your numbers by spot, straight from the hand's events */
   tallyStats(hand, start, bucket, think) {
     const S = this.d.stats, ev = hand.events || [];
-    const names = hand.names || {}, n = Object.keys(names).length || 6;
-    const button = start.button ?? 0;
-    const order = []; for (let k = 1; k <= n; k++) order.push((button + k) % n);
+    const seats = Object.keys(hand.names || {}).length || 6, button = start.button ?? 0;
+    const order = []; for (let k = 1; k <= seats; k++) { const x = (button + k) % seats; if ((start.stacks?.[x] ?? 1) > 0) order.push(x); }     // only seats with someone in them
+    const n = order.length;
     const grp = 0 === start.sbSeat || 0 === start.bbSeat ? 'blinds' : (0 === button || order.indexOf(0) === n - 2) ? 'late' : 'early';
     S.dealt++; S.pos[grp].dealt++; bucket.dealt++;
     let raisedPre = 0, vp = false, pr = false, lastRaiserPre = null, board = [], street = 'preflop', betOnStreet = false, checkedBefore = false, firstFlopAct = true, thinkIx = 0;
@@ -705,7 +705,7 @@ export class YouModel {
     const v = S.vpip / S.dealt, ratio = S.vpip ? S.pfr / S.vpip : 0, af = S.callPost ? S.aggPost / S.callPost : S.aggPost;
     const loose = v > .32, tight = v < .18, passive = ratio < .5 || af < 1.2;
     const name = (loose ? 'Loose' : tight ? 'Tight' : 'Medium') + (passive ? ' and passive' : ' and aggressive');
-    const gloss = loose && passive ? 'You play lots of hands and mostly call . The fix is fewer hands, played more aggressively.'
+    const gloss = loose && passive ? 'You play lots of hands and mostly call. The fix is fewer hands, played more aggressively.'
       : loose ? 'You play lots of hands and push hard. That works against timid players but costs you against people who call.'
       : tight && passive ? 'You wait for good hands, then play them cautiously. You can win more by betting the good ones harder and raising more often when few players are left.'
       : tight ? 'You play few hands and play them hard — a solid base. Raise a little more often from the last two seats.'

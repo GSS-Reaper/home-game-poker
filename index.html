@@ -43,7 +43,7 @@
       <button class="tab" data-tab="settings" role="tab">Settings</button>
     </div>
     <div class="tab-body hidden" id="tab-cash">
-      <p class="hint">Friendly game: if someone busts, they buy back in. Leave whenever you like and your stack goes back into your bankroll.</p>
+      <p class="hint">If someone goes broke they head home, and after a few hands someone new may sit down. Leave whenever you like and your stack goes back into your bankroll.</p>
       <div id="stakes" class="list"></div>
     </div>
     <div class="tab-body" id="tab-ladder">
@@ -90,6 +90,12 @@
         <div class="row"><strong>Logs for Claude</strong><span id="log-count" class="muted"></span></div>
         <p class="hint small">Every hand is recorded, including what each player was thinking. Tap below, then choose Google Drive (or Mail) to send the file.</p>
         <button class="btn" id="btn-export">Send logs to Claude</button>
+      </div>
+      <div class="card">
+        <div class="row"><strong>Back up your game</strong></div>
+        <p class="hint small">Your bankroll, your progress and everything the players and the coach remember live only on this phone. Save a copy now and then (Files or Drive), and you can bring it all back here or on a new phone.</p>
+        <div class="row gap"><button class="btn" id="btn-backup">Save a backup</button><button class="btn ghost" id="btn-restore">Restore…</button></div>
+        <input type="file" id="restore-file" accept=".txt,.json,text/plain,application/json" class="hidden">
       </div>
       <div class="card">
         <div class="row"><strong>Career</strong></div>

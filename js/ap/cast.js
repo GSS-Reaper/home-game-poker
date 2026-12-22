@@ -103,6 +103,8 @@ export const EXTRAS = [
   { name: 'Sal', look: { age: 70, sex: 'm', hair: 'bald', hairColor: '#bdbdbd', skin: 1, shirt: '#7a2a2a', hat: 'fedora' }, desc: 'old-timer, fedora, cigar in pocket, maroon vest' },
 ];
 const NEW_NAMES = { f: EXTRAS.filter(e => e.look.sex === 'f').map(e => e.name), m: EXTRAS.filter(e => e.look.sex === 'm').map(e => e.name) };
+// once everyone above is taken (a long career), strangers with these names turn up, with drawn faces
+const SPARE = { f: ['Iris', 'Joan', 'Noor', 'Paula', 'Renee', 'Wanda', 'Yuki', 'Zora', 'Greta', 'Lila'], m: ['Abe', 'Cal', 'Dom', 'Felix', 'Hugo', 'Ike', 'Jonas', 'Leo', 'Moe', 'Reggie'] };
 const VOICES = ['warm', 'gruff', 'nerdy', 'friendly', 'nervous', 'showman', 'quiet', 'cocky', 'oldtimer', 'cool'];
 const BIO_BITS = {
   station: ['Loves to see a flop.', 'Will call "just to keep you honest."', 'Has never met a pair worth folding.'],
@@ -244,11 +246,14 @@ export function pickStyle(rng, arch = null, taken = new Set()) {
   return rng.pick(fresh.length ? fresh : opts);
 }
 
+/** people who could still turn up: a face and name nobody has yet */
+export const facesLeft = used => EXTRAS.some(e => !used.has(e.name));
 export function newcomer(rng, used = new Set(), arch = null, skill = null, taken = new Set()) {
   const free = EXTRAS.filter(e => !used.has(e.name));
   const ex = free.length ? rng.pick(free) : null;
   const sex = ex ? ex.look.sex : rng.chance(.5) ? 'f' : 'm';
   let name = ex?.name;
+  if (!name) name = rng.shuffle(SPARE[sex].slice()).find(x => !used.has(x));
   if (!name) { let i = 2; const base = rng.pick(NEW_NAMES[sex]); name = base; while (used.has(name)) name = `${base} ${i++}`; }
   used.add(name);
   arch = pickStyle(rng, arch, taken); taken.add(arch);

@@ -117,13 +117,13 @@ export class HandReader {
     if (this.board.length < 3) return null;
     const w = this.weights(seat), cls = classesFor(this.board), me = evaluate([...this.you, ...this.board]);
     const boardCat = category(evaluate(this.board));
-    let t = 0, beat = 0, big = 0, pair = 0, draw = 0, none = 0;
+    let t = 0, beat = 0, tie = 0, big = 0, pair = 0, draw = 0, none = 0;
     for (let i = 0; i < w.length; i++) {
       const x = w[i]; if (!x || cls[i] < 0) continue; t += x;
       const v = evaluate([...COMBOS[i], ...this.board]), cat = category(v);
-      if (v > me) beat += x;
+      if (v > me) beat += x; else if (v === me) tie += x;
       if (cls[i] !== 4 && cat <= boardCat && cat < 4) none += x; else if (cls[i] === 4) draw += x; else if (cat >= 2 && cat > boardCat && cls[i] <= 1) big += x; else pair += x;
     }
-    return t ? { beat: beat / t, big: big / t, pair: pair / t, draw: draw / t, none: none / t } : null;
+    return t ? { beat: beat / t, tie: tie / t, big: big / t, pair: pair / t, draw: draw / t, none: none / t } : null;
   }
 }

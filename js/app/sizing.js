@@ -76,7 +76,7 @@ export function postflopSizing(x) {
   // the verdict on the size
   let off = null, label;
   const allinShort = allin && (unit === 'pot' ? frac <= hi * 1.6 : true);
-  if (frac < lo * .8) off = 'small';
+  if (frac < lo * .8 && !allin) off = 'small';      // all-in is all you had: it can't be too small
   else if (frac > hi * 1.3 && !allinShort) off = 'big';
   if (allin && !off) { label = 'All-in'; paras.push(`You were all-in, so the size was set mostly by your stack.`); }
   else if (!off) {

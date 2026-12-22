@@ -54,11 +54,14 @@ export function keyMoment(steps, hand, tracker) {
     if (v && streets >= 2 && first && Math.abs(first.big - now.big) >= .1) t = `Look at everything ${v} did, not just this bet. On the ${first.street}, after they ${{ check: 'checked', call: 'called' }[first.action] ?? 'bet'}, they'd have two pair or better ${often(first.big)}. By now it's ${often(now.big)}.`;
     else if (v) t = weak >= .3 ? `Played this way, ${v} still has nothing much ${often(weak)}.` : `Played this way, ${v} rarely has nothing${weak >= .05 ? ` (${often(weak)})` : ''}.`;
     else if (st.trail.some(x => x.street !== 'preflop')) t = `From how ${who} had played it, they'd have nothing much ${often(weak)} and two pair or better ${often(now.big)}.`;
-    put('read', `${t} ${beat >= .5 ? `They already have you beaten ${often(beat)}.` : `You're ahead ${often(1 - beat)}.`}`.trim());
+    const tie = now.tie ?? 0;
+    put('read', `${t} ${beat >= .5 ? `They already have you beaten ${often(beat)}.` : tie >= .25 ? `You'd split the pot ${often(tie)}, and they have you beaten ${often(beat)}.` : `You're ahead ${often(1 - beat - tie)}.`}`.trim());
   }
 
   // ---- the night so far
-  const facts = small ? [] : night.relevant(st).slice(0, 2).filter((f, k, a) => k === 0 || f.score >= 6);
+  // (two facts about the same player's bluffs say the same thing: keep the stronger one)
+  const aboutBluffs = f => f.k === 'samebluff' || f.k.startsWith('big:');
+  const facts = small ? [] : night.relevant(st).filter((f, k, a) => !aboutBluffs(f) || a.findIndex(aboutBluffs) === k).slice(0, 2).filter((f, k, a) => k === 0 || f.score >= 6);
   for (const f of facts) { put('night', f.text); night.tell(f.k); }
 
   // ---- the tournament
@@ -66,7 +69,7 @@ export function keyMoment(steps, hand, tracker) {
   if (tour) {
     const c = st.pressure, T = [];
     if (c && c.need > st.price + .03) {
-      T.push(`${c.alive > 2 ? `${cap(c.alive === 3 ? 'three' : c.alive === 4 ? 'four' : c.alive === 5 ? 'five' : 'six')} players were left and only two get paid, so` : 'In this spot,'} losing these chips hurts you more than winning them helps. That raises the bar: you needed to win ${oneIn(c.need)}, not just ${oneIn(st.price)}.`);
+      T.push(`${c.alive > 2 ? `${cap(c.alive === 3 ? 'three' : c.alive === 4 ? 'four' : c.alive === 5 ? 'five' : 'six')} players were left and only two get paid, so` : 'In this spot,'} losing these chips hurts you more than winning them helps. That raises the bar: you needed to win ${oneIn(c.need) === oneIn(st.price) ? `about ${Math.round(c.need * 100)}% of the time, not just ${Math.round(st.price * 100)}%` : `${oneIn(c.need)}, not just ${oneIn(st.price)}`}.`);
       if (c.shorter) T.push(`${c.shorter === 1 ? 'Someone' : `${cap(c.shorter === 2 ? 'two' : 'several')} players`} had far fewer chips than you and would probably go out first.`);
     }
     if (st.did === 'fold' && sp.toCall > 0 && left >= 3 && costShare > .3 && !bad) T.push(`Folding kept you at ${bbs(left)}${left >= 10 ? ', enough to wait for a better spot' : ''}.`);
@@ -87,7 +90,7 @@ export function keyMoment(steps, hand, tracker) {
   if (z?.off && !bad) put('size', sizeText(st, z, bb, who));
 
   // ---- what would have made a nearly-right decision right
-  if (st.verdict === 'tune' && !z?.off && !st.close && (st.push?.fits ?? true)) put('tune', st.tune?.[0] ?? (st.opp && !st.opp.fits ? `${st.opp.text.split('\n\n')[0]} Against that, the better choice was to ${st.opp.recTxt}.` : st.line?.fits === false ? st.line.text.split('\n\n').slice(-1)[0] : ''));
+  if (st.verdict === 'tune' && !z?.off && !st.close && st.kind !== 'limp_ok' && (st.push?.fits ?? true)) put('tune', st.tune?.[0] ?? (st.opp && !st.opp.fits ? `${st.opp.text.split('\n\n')[0]} Against that, the better choice was to ${st.opp.recTxt}.` : st.line?.fits === false ? st.line.text.split('\n\n').slice(-1)[0] : ''));
   const label = st.close ? 'Close decision' : st.verdict === 'leak' ? 'Clear mistake' : st.verdict === 'ok' ? 'Mistake' : st.verdict === 'tune' ? 'Nearly right' : 'Right decision';
   return { i, label, tone: st.close ? 'close' : st.verdict, title: titleFor(st, who, pre), paras: P, next: nextTime(st, { who, v, night, pre, tour }), small };
 }
@@ -111,7 +114,7 @@ function tempt(st, { ph, hold, myPair, who, v, bb, allIn }) {
   if (K === 'call_strong') return ph('t_slow', [`Just calling feels clever, as if you're setting a trap. But more cards were coming, and each one gave ${n} a chance to catch up for free.`, `You may have called so you wouldn't scare ${n} off. Someone who has just bet is usually willing to put in more.`]);
   if (K === 'bluff_bad' && (myPair || /^two pair/.test(hold))) return ph('t_bluffp', [`With a hand in the middle like this, it's hard to know whether you're betting because you're ahead or to make them fold. Here it was neither: better hands call and worse ones have already given up.`, `Betting a middling hand feels like finding out where you stand. It's an expensive way to ask, because mostly better hands answer.`]);
   if (K === 'bluff_bad') return ph('t_bluff', [`When checking means losing the pot, betting feels like at least doing something. It only works if they fold.`, `It's tempting to bet because it was the only way you could win. That's true, but "the only way" isn't the same as "a likely way".`]);
-  if (K === 'call_loose_pre' || K === 'call_dominated' || K === 'limp_weak') return ph('t_loose', [`A hand like ${hold} looks playable, and seeing the flop feels cheap. The cost comes later, when you half-hit it and can't let go.`, `It's only ${bbs(st.spot.toCall / bb)}, and folding again is dull. But this is where most of the money lost over a night goes, a little at a time.`, `You can always imagine the flop that makes ${hold} look great. Most flops don't.`]);
+  if (K === 'call_loose_pre' || K === 'call_dominated' || K === 'limp_weak') return ph('t_loose', [`A hand like ${hold} looks playable, and seeing the flop feels cheap. The cost comes later, when you half-hit it and can't let go.`, st.spot.toCall <= 3 * bb ? `It's only ${bbs(st.spot.toCall / bb)}, and folding again is dull. But this is where most of the money lost over a night goes, a little at a time.` : `Folding again is dull, and ${hold} has some promise. But ${bbs(st.spot.toCall / bb)} is a lot to pay for a hand that needs help from the flop.`, `You can always imagine the flop that makes ${hold} look great. Most flops don't.`]);
   if (K === 'raise_loose_pre') return ph('t_raise', [`Raising feels strong even when the hand isn't. The trouble is what happens when someone calls.`, `It's fine to want to take charge, but players behind you hadn't acted yet, and any of them could have a real hand.`]);
   if (K === 'limp_strong' && cx.p < .93) return ph('t_mid', [`This hand is good, not great, and just calling feels like a sensible middle choice. It's the weakest of the three: you don't win the pot now, and you let several players in to beat you.`, `Just calling feels cautious. But it gives everyone behind you a cheap look, and your hand is better against one player than four.`]);
   if (K === 'fold_strong_pre' || K === 'limp_strong' || K === 'flat_premium') return ph('t_premium', [`Holding back with a hand this good can feel careful, or sneaky. Mostly it lets weaker hands in cheaply.`, `Hands this good don't come often. When they do, the aim is more chips in while you're ahead.`]);
@@ -127,11 +130,14 @@ function verdictText(st, { ph, who, v, solo, pre, bb, tour }) {
   const cmp = `you needed to win ${need}${big ? '' : ' to break even'}, and ${eq === need ? 'that\'s about how often you\'d win' : `you'd win ${eq}`}`;
   if (st.did === 'call' && st.ctx.facing && !pre && !isBad(st) && st.push && !st.push.fits) return `Verdict: calling was fine, but raising was better. I'd expect ${solo ?? 'everyone'} to fold to a raise ${oneIn(st.push.fe)}, and when they don't, you can still win.`;
   if (st.did === 'fold' || (st.did === 'call' && st.ctx.facing && !['flat_premium', 'limp_strong', 'call_strong'].includes(st.kind))) {
-    if (pre && !st.ctx.facingRaise) return plainWhy(st);
+    if (pre && !st.ctx.facingRaise) return st.did === 'fold' && st.push?.call === 'push' ? `Verdict: a raise was a little better. Everyone had folded to you, and I'd expect ${st.push.fe >= .5 ? 'the players left to give up more often than not' : `the players left to give up ${oneIn(st.push.fe)}`}. When they do, you win the blinds without needing a good hand.` : plainWhy(st);
     if (st.kind === 'call_dominated') return `The price was fair, but the trouble with this hand is winning small and losing big. When you pair one of these cards, the raiser often has the same pair with a better second card.`;
     if (st.close) return ph('v_close', [`Verdict: close. By my estimate ${cmp}. That's within the margin of error, so ${st.did === 'fold' ? 'folding' : 'calling'} is defensible.`, `Verdict: too close to call it right or wrong. My estimate is that ${cmp}, and a small change in how you read ${n} flips it.`]);
     const far = Math.abs(st.margin ?? 0) > .18;
     if (st.did === 'call') return isBad(st) ? `Verdict: fold. ${cap(cmp)}. ${far ? 'That isn\'t close.' : 'That\'s a steady loss over time, not a disaster.'}` : `Verdict: calling was right. ${cap(cmp)}.`;
+    if (!isBad(st) && (st.margin ?? 0) >= .02) return st.street === 'river' ? `Verdict: folding was fine, though the price was fair. ${cap(cmp)}.`
+      : pre ? `Verdict: folding was fine. On price alone you could have called: ${cmp}. But you only win that often if you get to the end, and with this hand you'd often have to give up after the flop.`
+      : `Verdict: folding was fine. On price alone you could have called: ${cmp}. But that counts seeing every card for no more money, and ${v ?? 'someone'} would usually bet again before you got there.`;
     return isBad(st) ? `Verdict: call. ${cap(cmp)}. ${far ? 'That isn\'t close.' : 'You don\'t have to be a favorite to call, only to win often enough for the price.'}` : `Verdict: folding was right. ${cap(cmp)}.`;
   }
   if (st.did === 'check' && !isBad(st)) {
@@ -152,7 +158,7 @@ function verdictText(st, { ph, who, v, solo, pre, bb, tour }) {
 function plainWhy(st) {
   const K = st.kind, t = { fold_strong_pre: 'Verdict: raise. Nobody had shown any strength, and this hand beats what most people would call with.', limp_strong: 'Verdict: raise. It makes the pot bigger while you\'re ahead and leaves you against fewer players.', flat_premium: 'Verdict: re-raise. You\'re very likely ahead, and the raiser has already shown they want to play.',
     limp_weak: 'Verdict: fold. Just calling the big blind invites a raise you can\'t call, or a pot against several players with a weak hand.', limp_ok: 'Verdict: raise instead of just calling. A raise to about 3 big blinds can win right away, and it leaves fewer players to beat.', sb_complete: 'Verdict: fold. It\'s half price, but you\'ll have to act first for the rest of the hand with cards that rarely connect.',
-    raise_pre: 'Verdict: raising was right. It either wins the blinds now or builds a pot with the better hand.', raise_loose_pre: 'Verdict: fold. A raise here needs everyone to fold, and when someone doesn\'t, you\'re usually behind.', call_pre: 'Verdict: calling was reasonable.' }[K];
+    raise_pre: st.raisedPre > 0 ? 'Verdict: re-raising was right. It either wins the pot now or builds a bigger one with a strong hand.' : 'Verdict: raising was right. It either wins the blinds now or builds a pot with a good hand.', raise_loose_pre: 'Verdict: fold. A raise here needs everyone to fold, and when someone doesn\'t, you\'re usually behind.', call_pre: 'Verdict: calling was reasonable.' }[K];
   return t ?? `Verdict: ${st.title.toLowerCase()}.`;
 }
 function sizeText(st, z, bb, who) {
@@ -172,7 +178,7 @@ function nextTime(st, { who, v, night, pre, tour }) {
     limp_weak: 'If it isn\'t worth a raise, fold it.', limp_ok: 'If it\'s worth playing, raise it.', limp_strong: 'Raise this every time.', flat_premium: 'Re-raise this every time.', fold_strong_pre: 'Raise this every time nobody has raised yet.', raise_loose_pre: 'Save hands like this for the last two seats.', sb_complete: 'Fold your weakest hands here, even at half price.' }[K];
   if (t) return t;
   if (st.sizing?.off) return st.sizing.off === 'small' ? 'Before you bet, ask what a worse hand would pay, and charge that.' : 'Before you bet big, ask which worse hands would still call.';
-  if (st.push && !st.push.fits) return st.push.call === 'push' ? st.spot.toCall > 0 ? `When a bet is small and the player behind it looks unsure, think about raising, not just calling.` : `When ${solo1(st) ?? 'one player'} checks and looks weak, bet.` : 'When they aren\'t likely to fold, save the chips.';
+  if (st.push && !st.push.fits) return st.push.call === 'push' ? pre ? 'When everyone folds to you in one of the last seats, look at who is left. If they fold a lot, raise.' : st.spot.toCall > 0 ? `When a bet is small and the player behind it looks unsure, think about raising, not just calling.` : `When ${solo1(st) ?? 'one player'} checks and looks weak, bet.` : 'When they aren\'t likely to fold, save the chips.';
   return null;
 }
 const solo1 = st => st.spot.against.length === 1 ? st.spot.against[0] : null;

@@ -1,5 +1,6 @@
 // The app: lobby, table, animations, your controls, logs and flags.
 import { Game, Sitting, CASH_STAKES, LADDER, money, chipsFmt, BLIND_LEVELS, HANDS_PER_LEVEL, BACKER, BANKROLL_MULT } from './game.js';
+import { openStore, settled } from './store.js';
 import { Log } from './log.js';
 import { portrait as humanPortrait, dealerPortrait } from './portrait.js';
 import { alienPortrait, ALIENS, FAR_TABLE } from './aliens.js';
@@ -17,6 +18,11 @@ import { glossify, bindGlossary } from './glossary.js';
 import { rabbitOutcome, rabbitFee, apWantsRabbit, rabbitLine, rabbitBystander } from './rabbit.js';
 
 const $ = id => document.getElementById(id);
+// your saved game: read before anything else starts. If a newer copy exists but the phone can't hand it over, stop here rather than
+// start from an older one and overwrite it.
+let saved = null;
+try { saved = await openStore(); }
+catch (e) { document.body.innerHTML = '<div style="padding:30vh 28px 0;text-align:center;font:17px/1.5 system-ui;color:#eee"><b>Your game is safe, but the phone couldn\'t open it just now.</b><p>Close the app completely, then open it again.</p></div>'; throw e; }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 // freeze monitor: notices when the app stops ticking (or a step runs long) and notes what it was doing,
 // plus where your recent taps landed, so a "the app froze" flag shows exactly what happened
@@ -29,7 +35,7 @@ const diag = {
 };
 // what the screen looks like right now: which controls and overlays are showing, and whether iOS has shifted the page
 function screenState() {
-  const vis = id => { const e = document.getElementById(id); return e && !e.classList.contains('hidden') && e.offsetParent !== null; };
+  const vis = id => { const e = document.getElementById(id); return e && !e.classList.contains('hidden') && e.getClientRects().length > 0; };      // (offsetParent is always null for panels fixed to the screen)
   const vv = window.visualViewport;
   return {
     showing: ['action-row', 'quick', 'pre-row', 'bet-panel', 'between', 'showmuck', 'scrim', 'modal', 'banner', 'toast'].filter(vis),
@@ -64,10 +70,11 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 window.addEventListener('pagehide', () => checkpoint());
 setInterval(() => { if (typeof sit !== 'undefined' && sit && ui?.busy) checkpoint(); }, 4000);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const VERSION = 'v2.30.1';
+const VERSION = 'v2.31.0';
 const READ_LABEL = { bluffs_big: 'bluff with big bets', always_stabs: 'bet whenever checked to', folds_to_pressure: 'fold under pressure', calls_everything: 'call everything', raise_means_monster: 'only raise with monsters', big_means_strong: 'bet big when strong', snap_is_weak: 'act fast when weak', tight_player: 'only play premium hands' };
 
-const game = new Game();
+const game = new Game(saved); saved = null;
+game.saveFailed = () => toast('Your phone is out of storage, so this game isn\'t being saved. Free up some space.');
 let coachModel = new YouModel(game.s);
 let coachUI = null;   // built after the helpers below exist
 // optional painted artwork: images/art.json lists what exists, e.g. {"portraits":{"Dot":"images/portraits/dot.jpg"},"rooms":{"kitchen":"..."},"dealer":"..."}
@@ -75,7 +82,7 @@ let ART = { portraits: {}, rooms: {}, dealer: null };
 const artReady = fetch('images/art.json').then(r => r.ok ? r.json() : null).then(j => { if (j) ART = { portraits: {}, rooms: {}, ...j }; }).catch(() => {});
 function faceHTML(nameKey, look, size) { const src = ART.portraits[nameKey]; return src ? `<img src="${esc(src)}" alt="">` : portrait(look, size, { bg: '#2a221c' }); }
 function setRoomPhoto(venue) { const el = $('room-photo'); const src = ART.rooms[venue.id]; if (src) { el.style.backgroundImage = `url("${src}")`; el.classList.add('on'); } else el.classList.remove('on'); }
-const log = new Log();
+const log = new Log(); setTimeout(() => log.prune().catch(() => {}), 8000);
 const recovered = log.recoverCheckpoint();
 // (only mention it if something actually went wrong; closing the app mid-hand is normal)
 if (recovered?.hand && recovered.trouble?.length) setTimeout(() => toast('Something went wrong last time; the details were saved to the logs'), 1500);
@@ -87,6 +94,7 @@ function checkWindow() {
   diag.window = [window.innerHeight, screen.height];
 }
 checkWindow(); window.addEventListener('resize', () => setTimeout(checkWindow, 50));   // a hand that was cut off last time (app froze or was closed mid-hand) goes into the logs
+let updatePending = false;   // a new version has been downloaded and is waiting for a quiet moment
 let sit = null;              // current Sitting
 let ui = null;               // per-sitting UI state
 
@@ -220,7 +228,7 @@ function bindLobby() {
   $('players').onclick = e => { const b = e.target.closest('[data-name]'); if (b) openLobbyPlayer(b.dataset.name); };
   $('btn-backer').onclick = () => { const o = game.takeStake(); if (o) { renderLobby(); toast(`${BACKER.name} stakes you ${money(o.amount)}. Don't make him regret it.`); } };
   $('btn-backer-no').onclick = () => { backerDismissed = true; renderBacker(); };
-  const S = game.settings;
+  const S = new Proxy({}, { get: (_, k) => game.settings[k], set: (_, k, v) => { game.settings[k] = v; return true; } });   // always the current game's settings, also after "Start over"
   $('set-difficulty').oninput = e => { S.difficulty = +e.target.value; $('difficulty-label').textContent = difficultyName(S.difficulty); game.save(); };
   $('set-seven').onchange = e => { S.sevenDeuce = e.target.checked; game.save(); };
   $('set-blinds').onchange = e => { S.risingBlinds = e.target.checked; game.save(); };
@@ -239,7 +247,11 @@ function bindLobby() {
   $('last-recap').onclick = () => showRecap(game.s.lastRecap);
   $('set-sound').onchange = e => { S.sound = e.target.checked; setSound(S.sound); game.save(); if (S.sound) { unlockAudio(); sfx.chips(3); } };
   $('set-speed').oninput = e => { S.speed = +e.target.value; game.save(); };
-  $('set-name').onchange = e => { const v = e.target.value.trim().slice(0, 14); if (v && !game.s.roster.some(r => r.char.name === v)) { S.humanName = v; game.save(); } else e.target.value = S.humanName; };
+  $('set-name').onchange = e => {
+    const v = e.target.value.trim().slice(0, 14); if (!v || v === game.settings.humanName) { e.target.value = game.settings.humanName; return; }
+    if (game.nameTaken(v)) { toast(`There's already a player called ${v}. Pick another name so nobody mixes you up.`); e.target.value = game.settings.humanName; return; }
+    game.setHumanName(v); toast(`You're ${v} now. Everyone still remembers you.`);
+  };
   $('btn-export').onclick = async () => {
     let prep; try { prep = await log.prepareExport({ state: game.s }); } catch (e) { return toast('Couldn\'t gather the logs: ' + e.message); }
     modal(`<h2>Logs ready</h2><p>${prep.hands} hands · ${prep.kb} KB.<br>Tap <b>Share</b>, then pick <b>Drive</b> (or Mail, Messages, Save to Files).</p>
@@ -247,6 +259,27 @@ function bindLobby() {
       share: () => log.share(prep).then(() => toast('Sent. Thanks!'), e => { if (e.name !== 'AbortError') toast('Sharing didn\'t work here — try "Copy as text" and paste it to Claude.'); }),
       copy: () => log.copy(prep).then(() => toast('Copied. Paste it into a message to Claude.'), () => toast('Couldn\'t copy — the log may be too big.')),
     });
+  };
+  // a copy of the whole game as a file: for a new phone, or if this one ever loses it
+  $('btn-backup').onclick = async () => {
+    const day = new Date().toISOString().slice(0, 10), f = new File([JSON.stringify({ app: 'Home Game Poker backup', version: VERSION, at: Date.now(), state: game.s })], `home-game-backup-${day}.txt`, { type: 'text/plain' });
+    try {
+      if (navigator.canShare?.({ files: [f] })) await navigator.share({ files: [f], title: 'Home Game Poker backup' });
+      else { const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10000); }
+      toast('Backup made. Keep it somewhere safe, like iCloud Drive.');
+    } catch (e) { if (e.name !== 'AbortError') toast('Couldn\'t make the backup: ' + e.message); }
+  };
+  $('btn-restore').onclick = () => $('restore-file').click();
+  $('restore-file').onchange = async e => {
+    const file = e.target.files?.[0]; e.target.value = ''; if (!file) return;
+    let j = null; try { j = JSON.parse(await file.text()); } catch { }
+    const s = j?.state, ok = s && Array.isArray(s.roster) && s.roster.length > 4 && s.roster.every(r => r?.char?.name) && Number.isFinite(s.bankroll) && s.ladder?.history && s.career && s.settings;
+    if (!ok) return toast('That file isn\'t a Home Game Poker backup.');
+    const when = j.at ?? Date.parse(j.exportedAt) ?? s.savedAt;
+    modal(`<h2>Restore this backup?</h2><p>${when ? `From ${esc(new Date(when).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }))}. ` : ''}Bankroll ${money(s.bankroll)}, ${Number(s.career.hands || 0).toLocaleString()} hands played, ${s.roster.length} players.</p>
+      <p>It replaces the game on this phone (bankroll ${money(game.bankroll)}, ${game.s.career.hands.toLocaleString()} hands).</p>
+      <button class="btn danger-outline" data-act="yes">Replace with the backup</button><button class="btn" data-act="no">Cancel</button>`,
+    { yes: async () => { s.savedAt = Math.max(s.savedAt ?? 0, game.s.savedAt ?? 0); game.load(s); await settled(); location.reload(); } });
   };
   $('btn-reset').onclick = () => modal(`<h2>Start over?</h2><p>This erases your bankroll, your ladder progress, and everything the players remember about you. Your logs are kept.</p>
     <button class="btn danger-outline" data-act="yes">Erase everything</button><button class="btn" data-act="no">Cancel</button>`, { yes: () => { game.reset(); coachModel = new YouModel(game.s); coachUI = buildCoachUI(); renderLobby(); } });
@@ -283,11 +316,14 @@ function resumeSitting(snap) {
   startSitting(snap.mode, cfg);
 }
 function startSitting(mode, cfg) {
+  const before = { bankroll: game.s.bankroll, tickets: { ...game.tickets } };
   try { sit = new Sitting(game, mode, cfg, log); }
   catch (e) {
     console.error(e); toast('Could not start: ' + e.message);
-    if (cfg.resume) { if (mode === 'cash') game.s.bankroll += cfg.resume.stacks[0]; game.s.current = null; game.save(); renderLobby(); }
-    return;
+    log.flag('bug', 'could not start: ' + e.message, { stack: String(e.stack).slice(0, 800) }); sit = null;
+    if (cfg.resume) game.settleAbandoned({ refund: true });      // chips go back to your bankroll; a tournament entry is refunded
+    else { game.s.bankroll = before.bankroll; game.s.tickets = before.tickets; game.s.current = null; game.save(); }
+    renderLobby(); return;
   }
   sit.director.fmt = c => (mode === 'tourney' ? chipsFmt(c) : money(c));
   ui = { coach: new CoachTracker().load(cfg.resume?.coach), session: new SessionTracker({ mode, label: mode === 'cash' ? cfg.label ?? '' : 'Level ' + (cfg.level ?? '') }), mode, potBase: 0, bets: {}, hands: [], logLines: [], handId: null, busy: false, leaveAfter: false, waiting: null, handOver: true, folded: new Set() };
@@ -309,11 +345,12 @@ function startSitting(mode, cfg) {
   $('you-cards').innerHTML = '';
   $('board').innerHTML = ''; $('pot-amt').textContent = fmt(0); $('table-msg').textContent = venue.blurb;
   // greetings
+  const here = sit;
   (async () => {
     await sleep(500);
-    for (const g of sit.greetings) { bubble(g.seat, g.text); addLog(`<span class="chat">${esc(name(g.seat))}: “${esc(g.text)}”</span>`); await sleep(1300); }
+    for (const g of here.greetings) { if (sit !== here) return; bubble(g.seat, g.text); addLog(`<span class="chat">${esc(name(g.seat))}: “${esc(g.text)}”</span>`); await sleep(1300); }
     await sleep(400);
-    nextHand();
+    if (sit === here) nextHand();      // (you may have left already)
   })();
 }
 
@@ -354,9 +391,18 @@ function buildSeats() {
       <div class="plate"><div class="name">${esc(p.name)}</div><div class="stack"></div>${ap && S.testing ? `<div class="type">${esc(ap.char.archLabel)}</div>` : ''}</div>
     </div>`;
   }).join('') + `<div class="btn-dealer" id="dbtn" style="display:none">D</div>`;
-  document.querySelectorAll('.seat').forEach(el => el.onclick = () => { const s = +el.dataset.seat; if (s > 0 && !el.classList.contains('empty')) openPlayer(s); });
+  document.querySelectorAll('.seat').forEach(el => el.onclick = () => { const s = +el.dataset.seat; if (s === 0) offerChips(); else if (!el.classList.contains('empty')) openPlayer(s); });
   $('fx').innerHTML = ''; if ($('fronts')) $('fronts').innerHTML = '';
   updateStacks(sit.table.stacks);
+}
+/** cash games: tap your own seat between hands to top your stack back up */
+function offerChips() {
+  const add = sit?.chipsToAdd() ?? 0; if (!add) return;
+  if (ui.busy || !ui.handOver) return toast('You can add chips between hands.');
+  if (!game.canAfford(add)) return toast(`Topping up takes ${money(add)}, and your bankroll is ${money(game.bankroll)}.`);
+  modal(`<h2>Add chips?</h2><p>You have ${money(sit.humanStack)}. Adding ${money(add)} from your bankroll brings you back to a full ${money(sit.stake.buyIn)}. (Bankroll: ${money(game.bankroll)})</p>
+    <button class="btn primary" data-act="add">Add ${money(add)}</button><button class="btn" data-act="no">Not now</button>`,
+  { add: () => { if (ui.busy) return; const n = sit.addChips(); if (n) { updateStacks(sit.table.stacks); addLog(`You add ${money(n)}`); sfx.chips(4); } } });
 }
 function youFace() {
   // you: a plain dark silhouette, no drawn face
@@ -491,7 +537,7 @@ function nextHand() {
   // tournament / bust checks
   if (sit.mode === 'cash' && sit.humanStack <= 0) return humanBusted();
   if (sit.mode === 'tourney') { const ts = sit.tourneyState(); if (ts.humanOut || ts.over) return tourneyOver(); }
-  if (ui.leaveAfter) return leaveTable();
+  if (ui.leaveAfter) return sit.mode === 'tourney' ? leaveTourney() : leaveTable();
   const notes = sit.prepareHand();
   const blindsUp = notes.find(n => n.kind === 'blinds');
   if (notes.some(n => n.kind === 'leave' || n.kind === 'join')) buildSeats();
@@ -511,7 +557,8 @@ function startHand() {
   setBlindsLabel();
   if (sit.mode === 'tourney' && game.settings.risingBlinds && sit.blindLevel < BLIND_LEVELS.length - 1 && HANDS_PER_LEVEL - (sit.handsHere % HANDS_PER_LEVEL) === 1) toast('Last hand at these blinds — they go up next hand.');
   ui.handOver = false; ui.folded = new Set(); ui.fast = false; $('ffwd').classList.add('hidden');
-  ui.gen = sit.table.playHand();
+  const T = sit.table; ui.undo = { stacks: T.stacks.slice(), dead: T.dead, deadFrom: { ...T.deadFrom } };
+  ui.gen = T.playHand();
   ui.busy = true;
   step(undefined);
 }
@@ -520,7 +567,7 @@ async function step(answer) {
   let r;
   const t0 = performance.now(); diag.phase = 'players deciding';
   try { r = ui.gen.next(answer); }
-  catch (e) { console.error(e); log.flag('bug', 'engine error: ' + e.message, { stack: String(e.stack).slice(0, 800) }); toast('Something went wrong in that hand; it was logged.'); ui.busy = false; showBetween(true); return; }
+  catch (e) { console.error(e); log.flag('bug', 'engine error: ' + e.message, { stack: String(e.stack).slice(0, 800) }); undoHand(); return; }
   diag.slow('players deciding', t0);
   await drain();
   if (r.done) return handFinished(r.value);
@@ -529,6 +576,14 @@ async function step(answer) {
   else if (q.type === 'show') askShow(q.view, q.reason);
 }
 
+/** a hand hit a bug partway through: everyone gets back the chips they started it with, and the game goes on */
+function undoHand() {
+  const T = sit.table; T.stacks = ui.undo.stacks.slice(); T.dead = ui.undo.dead; T.deadFrom = { ...ui.undo.deadFrom };
+  ui.queue.length = 0; ui.cur = null; ui.busy = false; ui.handOver = true; ui.runout = false; ui.fast = false; ui.rabbit = null; curView = null;
+  for (let s = 0; s < T.n; s++) { setBet(s, 0); setStatus(s, ''); seatCards(s, null); seatEl(s)?.classList.remove('acting', 'thinking', 'folded'); }
+  $('you-cards').innerHTML = ''; $('board').innerHTML = ''; $('pot-amt').textContent = fmt(0); $('ffwd').classList.add('hidden');
+  updateStacks(T.stacks); toast('Something went wrong in that hand, so it was cancelled and everyone got their chips back. It was logged.'); showBetween(true);
+}
 async function drain() {
   while (ui.queue.length) { const ev = ui.queue.shift(); try { await animate(ev); } catch (e) { console.error('anim', e); } }
 }
@@ -545,7 +600,7 @@ async function animate(ev) {
   if (ev.type !== 'hand_start') log.event(ev);
   switch (ev.type) {
     case 'hand_start': {
-      ui.handId = ev.hand; log.startHand(ev.hand); log.event(ev);
+      ui.acted = {}; ui.handId = ev.hand; log.startHand(ev.hand); log.event(ev);
       ui.cur = { events: [(({ history, view, ...l }) => l)(ev)], looks: Object.fromEntries(sit.aps.map((a, i) => [i + 1, a.char.look])), id: ev.hand, names: { ...ev.names }, you: sit.table.hole[0]?.slice(), shown: {}, wins: [], board: [], start: ev.stacks.slice(), ctx: handContext(ev) };
       ui.startStacks = ev.stacks.slice();
       $('you-label').className = 'you-label hidden';
@@ -577,7 +632,8 @@ async function animate(ev) {
         const think = Math.min(6, ev.think ?? 1) * 1000 * .75 * game.settings.speed;
         await sleep(ui.fast ? 30 : Math.max(250, think));
         seatEl(s).classList.remove('thinking', 'acting');
-        const ap = sit.aps[s - 1]; const tr = ap.trace[ap.trace.length - 1];
+        // the thinking behind THIS action (by now the player may already have decided several more)
+        const ap = sit.aps[s - 1], k = ((ui.acted ??= {})[s] = (ui.acted[s] ?? 0) + 1), tr = ap.trace.filter(x => x.hand === ev.hand)[k - 1];
         if (tr) log.decision(ap.name, tr);
       }
       const label = ev.action === 'fold' ? 'Fold' : ev.action === 'check' ? 'Check' : ev.action === 'call' ? `Call` : ev.action === 'bet' ? `Bet ${fmt(ev.to)}` : `Raise ${fmt(ev.to)}`;
@@ -622,7 +678,7 @@ async function animate(ev) {
       await sleep(300 * spd());
       break;
     case 'showdown':
-      await collectBets(); $('pot-amt').textContent = fmt(t.pot());
+      await collectBets(); $('pot-amt').textContent = fmt(ev.pot ?? t.pot());
       ui.cur && (ui.cur.shown[ev.seat] = { cards: ev.cards, cat: ev.category });
       if (ev.seat !== 0) { seatCards(ev.seat, null); frontCards(ev.seat, ev.cards, ev.category); }
       else { $('you-label').textContent = ev.category; $('you-label').classList.remove('hidden'); }
@@ -642,7 +698,7 @@ async function animate(ev) {
       break;
     case 'win': {
       await collectBets();
-      $('pot-amt').textContent = fmt(t.pot());
+      $('pot-amt').textContent = fmt(ev.pot ?? t.pot());
       // the pot includes the winner's own chips: say how much of it is new money
       const gain = ev.put != null ? ev.amount - ev.put : null;
       setStatus(ev.seat, `Wins ${fmt(ev.amount)}`, 'win');
@@ -655,7 +711,7 @@ async function animate(ev) {
       break;
     }
     case 'return':
-      await collectBets(); updateStack(ev.seat, sit.table.stacks[ev.seat]);
+      await collectBets(); updateStack(ev.seat, ev.stack ?? sit.table.stacks[ev.seat]);
       addLog(`<span class="muted small">${ev.seat === 0 ? 'Your' : esc(name(ev.seat)) + '\'s'} uncalled ${fmt(ev.amount)} comes back</span>`);
       break;
     case 'bonus': {
@@ -689,12 +745,21 @@ async function handFinished(hid) {
   }
   const net = sit.table.stacks[0] - (ui.startStacks?.[0] ?? 0);
   log.endHand({ board: sit.table.board, humanNet: net, stacks: sit.table.stacks.slice(), blinds: [sit.table.sb, sit.table.bb], mode: sit.mode, opponents: sit.aps.map(a => ({ name: a.name, mood: a.affect.summary(), tilt: +a.affect.tilt.toFixed(2) })) });
-  { const t1 = performance.now(); diag.phase = 'after-hand learning + save'; sit.afterHand({ startStacks: ui.startStacks }); diag.slow('after-hand learning + save', t1); diag.phase = 'between hands'; }
+  { const t1 = performance.now(); diag.phase = 'after-hand learning + save'; try { sit.afterHand({ startStacks: ui.startStacks }); } catch (e) { console.error(e); log.flag('bug', 'after-hand error: ' + e.message, { stack: String(e.stack).slice(0, 800) }); } diag.slow('after-hand learning + save', t1); diag.phase = 'between hands'; }
   setBlindsLabel();
   showBetween(true);
+  if (!ui.topUpHint && sit.chipsToAdd() >= .5 * (sit.stake?.buyIn ?? Infinity) && game.canAfford(sit.chipsToAdd())) { ui.topUpHint = true; toast('Running low? Tap your own seat to add chips.'); }
+  const here = sit, mine = ui;
   await maybeApRabbit();
-  if (game.settings.autoDeal && !ui.leaveAfter) { await sleep(2200 * spd()); if (ui.rabbitRun) await ui.rabbitRun; if (!ui.busy && !$('between').classList.contains('hidden')) nextHand(); }
+  if (sit === here && game.settings.autoDeal && !mine.leaveAfter) {
+    await sleep(2200 * spd()); if (mine.rabbitRun) await mine.rabbitRun;
+    // only if you're still at this table, looking at it (not reading the coach's review or a player's profile)
+    while (sit === here && !mine.busy && overlayOpen()) await sleep(700);
+    if (sit === here && !mine.busy && !mine.leaveAfter && !$('between').classList.contains('hidden')) nextHand();
+  }
 }
+
+const overlayOpen = () => !$('modal').classList.contains('hidden') || !!document.querySelector('.sheet:not(.hidden)');
 
 // ======================================================================= your controls
 let curView = null, decideStart = 0;
@@ -717,7 +782,7 @@ function usePre(view) {
   const canRaise = view.maxTo > view.currentBet && view.toCall < myStack && others.length > 0;
   const [kind, to, label] = p === 'fold' ? (view.toCall === 0 ? ['check', 0, 'Checked'] : ['fold', 0, 'Folded'])
     : p === 'call' ? (view.toCall === 0 ? ['check', 0, 'Checked'] : ['call', 0, 'Called'])
-    : canRaise ? ['raise', view.maxTo, 'All-in'] : ['call', 0, 'All-in'];
+    : canRaise ? ['raise', view.maxTo, 'All-in'] : view.toCall === 0 ? ['check', 0, 'Checked'] : ['call', 0, view.toCall >= myStack ? 'All-in' : 'Called'];
   view.preset = true;
   setTimeout(() => { if (curView === view) { toast(`${label} (set in advance)`); act(kind, to); } }, 300);
   return true;
@@ -752,11 +817,14 @@ function rabbitMsgForYou(r) {
 // A rabbit hunt is one sequence: the cards come out, then someone comments. The next hand can't be dealt
 // until it's over: tapping Deal during it just queues the deal (see nextHand).
 function rabbitLock(run) {
-  const p = (async () => { try { await run(); } catch (e) { console.warn('rabbit', e); } })();
+  const p = (async () => { try { await run(); } catch (e) { if (e !== GONE) console.warn('rabbit', e); } })();
   ui.rabbitRun = p; updateDealBtn();
   p.finally(() => { if (ui.rabbitRun === p) { ui.rabbitRun = null; updateDealBtn(); } });
   return p;
 }
+const GONE = 'left the table';
+/** a pause during a rabbit hunt; stops everything after it if you've left this table meanwhile */
+const pauseAt = (here, ms) => sleep(ms).then(() => { if (sit !== here) throw GONE; });
 function updateDealBtn() {
   const b = $('btn-deal'); if (!b || !ui) return;
   const wait = !!ui.rabbitRun;
@@ -767,16 +835,16 @@ async function rabbitYou() {
   if (!ui.rabbit || ui.rabbit.taken || ui.busy || ui.rabbitRun) return;
   ui.rabbit.taken = true; updateRabbitBtn();
   return rabbitLock(async () => {
-    const fee = rabbitCost();
+    const here = sit, fee = rabbitCost();
     if (fee) { sit.table.payRabbit(0, fee); updateStack(0, sit.table.stacks[0]); addLog(`You pay ${fmt(fee)} to rabbit hunt <span class="muted small">(it goes into the next pot)</span>`); }
     sit.snapshot(); game.save();
-    await showRabbit();
+    await showRabbit(); await pauseAt(here, 0);
     const r = ui.rabbit;
     $('table-msg').textContent = '🐇 ' + rabbitMsgForYou(r) + (fee ? ` · your ${fmt(fee)} goes in the next pot` : '');
     $('table-msg').classList.add('why', 'light');
     const outcome = r.holes[0] ? rabbitOutcome(r.holes[0], r.board, [...r.board, ...r.cards]).kind : null;
-    await sleep(700 * Math.max(.6, spd()));
-    const by = rabbitBystander(sit.aps, 0, Math.random, { always: true, outcome, fee, won: !r.folded.has(0) });
+    await pauseAt(here, 700 * Math.max(.6, spd()));
+    const by = rabbitBystander(sit.aps, 0, Math.random, { always: true, outcome, fee, stacks: sit.table.stacks, won: !r.folded.has(0) });
     if (by?.text) { bubble(by.seat, by.text); addLog(`<span class="chat">${esc(name(by.seat))}: “${esc(by.text)}”</span>`); }
     await sleep(1600 * Math.max(.6, spd()));   // time to read it
   });
@@ -792,24 +860,25 @@ async function maybeApRabbit() {
   return rabbitLock(() => apRabbit(r, pick, fee));
 }
 async function apRabbit(r, pick, fee) {
-  await sleep(900 * spd());
+  const here = sit;
+  await pauseAt(here, 900 * spd());
   ui.rabbitCool = 0;
   const nm = name(pick.seat);
   bubble(pick.seat, rabbitLine('ask', pick.ap) ?? 'Rabbit.');
   if (fee) { sit.table.payRabbit(pick.seat, fee); updateStack(pick.seat, sit.table.stacks[pick.seat]); }
   addLog(`${esc(nm)} ${fee ? `pays ${fmt(fee)} to rabbit hunt <span class="muted small">(it goes into the next pot)</span>` : 'asks to rabbit hunt'}`);
   sit.snapshot(); game.save();
-  await sleep(700 * spd());
-  await showRabbit();
+  await pauseAt(here, 700 * spd());
+  await showRabbit(); await pauseAt(here, 0);
   const o = rabbitOutcome(r.holes[pick.seat] ?? [], r.board, [...r.board, ...r.cards]);
   const line = rabbitLine(o.kind, pick.ap);
   $('table-msg').textContent = `🐇 ${nm} wanted to see what was coming` + (r.holes[0] ? ` · ${rabbitMsgForYou(r)}` : '');
   $('table-msg').classList.add('why', 'light');
-  await sleep(500 * spd());
+  await pauseAt(here, 500 * spd());
   const said = line ?? 'Huh.';   // the one who paid always reacts
   bubble(pick.seat, said); addLog(`<span class="chat">${esc(nm)}: “${esc(said)}”</span>`);
-  await sleep(1400 * Math.max(.6, spd()));
-  if (Math.random() < .5) { const by = rabbitBystander(sit.aps, pick.seat, Math.random, { fee }); if (by?.text) { bubble(by.seat, by.text); addLog(`<span class="chat">${esc(name(by.seat))}: “${esc(by.text)}”</span>`); await sleep(1400 * Math.max(.6, spd())); } }
+  await pauseAt(here, 1400 * Math.max(.6, spd()));
+  if (Math.random() < .5) { const by = rabbitBystander(sit.aps, pick.seat, Math.random, { fee, stacks: sit.table.stacks }); if (by?.text) { bubble(by.seat, by.text); addLog(`<span class="chat">${esc(name(by.seat))}: “${esc(by.text)}”</span>`); await sleep(1400 * Math.max(.6, spd())); } }
   await sleep(400 * Math.max(.6, spd()));
 }
 function hideControls() { $('pre-row')?.classList.add('hidden'); $('quick').classList.add('hidden'); $('action-row').classList.add('hidden'); $('bet-panel').classList.add('hidden'); $('showmuck').classList.add('hidden'); }
@@ -838,6 +907,7 @@ function showControls(view) {
   $('btn-fold').disabled = false;
   $('btn-raise').innerHTML += '…';
   renderQuick(view, canRaise);
+  if (view.raiseClosed && view.toCall < myStack) toast('That all-in was too small to count as a raise, so you can only call or fold.');
   attachHaptics();
   usePre(view);
 }
@@ -971,20 +1041,19 @@ function bindControls() {
   $('bet-slider').oninput = syncBet;
   $('bet-minus').onclick = () => { const s = $('bet-slider'); s.value = Math.max(0, +s.value - 1); syncBet(); };
   $('bet-plus').onclick = () => { const s = $('bet-slider'); s.value = Math.min(+s.max, +s.value + 1); syncBet(); };
-  $('bet-input').oninput = () => { const a = typedAmount(); if (a != null) updateGoLabel(Math.max(curView.minRaiseTo, Math.min(curView.maxTo, a))); };
+  $('bet-input').oninput = () => { const a = typedAmount(); if (a != null && curView) updateGoLabel(Math.max(curView.minRaiseTo, Math.min(curView.maxTo, a))); };
   $('bet-go').onclick = () => {
     const v = curView; if (!v) return;
     let a = typedAmount(); if (a == null) a = sliderValues[+$('bet-slider').value];
     if (a < v.minRaiseTo && a < v.maxTo) { toast(`The smallest raise here is ${fmt(Math.min(v.minRaiseTo, v.maxTo))}.`); a = Math.min(v.minRaiseTo, v.maxTo); $('bet-input').value = sit.mode === 'cash' ? (a / 100).toFixed(a % 100 ? 2 : 0) : a; updateGoLabel(a); return; }
     act('raise', Math.min(v.maxTo, a));
   };
-  $('btn-deal').onclick = () => { if (ui.leaveAfter) leaveTable(); else nextHand(); };
+  $('btn-deal').onclick = () => { if (!ui.leaveAfter) nextHand(); else if (sit.mode === 'tourney') leaveTourney(); else leaveTable(); };
   $('btn-show').onclick = () => { hideControls(); step(true); };
   $('btn-muck').onclick = () => { hideControls(); step(false); };
   $('btn-leave').onclick = () => {
     if (ui.busy) { ui.leaveAfter = !ui.leaveAfter; toast(ui.leaveAfter ? 'You\'ll leave after this hand.' : 'Staying.'); return; }
-    if (sit.mode === 'tourney') return modal(`<h2>Leave the tournament?</h2><p>Leaving now forfeits your seat. Your chips will be blinded away and you'll finish where you finish.</p>
-      <button class="btn danger-outline" data-act="yes">Leave anyway</button><button class="btn" data-act="no">Keep playing</button>`, { yes: () => { forfeitTourney(); } });
+    if (sit.mode === 'tourney') return leaveTourney();
     leaveTable();
   };
   $('btn-log').onclick = () => openSheet('sheet-log');
@@ -1068,6 +1137,12 @@ function humanBusted() {
     ${can ? '<button class="btn primary" data-act="rebuy">Buy back in</button>' : ''}<button class="btn" data-act="leave">Leave the table</button>`,
   { rebuy: () => { sit.rebuyHuman(); updateStacks(sit.table.stacks); showBetween(true); }, leave: () => leaveTable() });
 }
+/** leaving a tournament: if it's already decided, show the result; otherwise make sure, and say what you'd be giving up */
+function leaveTourney() {
+  const ts = sit.tourneyState(); if (ts.humanOut || ts.over) return tourneyOver();
+  modal(`<h2>Leave the tournament?</h2><p>You'd give up your chips and finish ${ordinal(ts.alive)}${ts.alive <= 2 ? `, which pays ${money(sit.level.prizes[1])}` : ', out of the money'}.</p>
+    <button class="btn danger-outline" data-act="yes">Leave anyway</button><button class="btn" data-act="no">Keep playing</button>`, { yes: () => forfeitTourney(), no: () => { ui.leaveAfter = false; updateDealBtn(); } });
+}
 function forfeitTourney() {
   sit.table.stacks[0] = 0; if (!sit.finishOrder.includes(0)) sit.finishOrder.push(0);
   tourneyOver();
@@ -1111,7 +1186,7 @@ function finishTourney() {
 }
 function backToLobby() {
   sit = null;
-  if (updatePending) { location.reload(); return; }
+  setTimeout(maybeReload, 300);
   $('table-screen').classList.add('hidden'); $('lobby').classList.remove('hidden');
   renderLobby();
 }
@@ -1129,7 +1204,7 @@ function renderLog() {
 function openSheet(id) {
   $('scrim').classList.remove('hidden'); $(id).classList.remove('hidden');
   if (!$(id).querySelector('.sheet-close')) { const b = document.createElement('button'); b.className = 'sheet-close'; b.textContent = 'Done'; b.onclick = closeSheets; $(id).prepend(b); } if (id === 'sheet-log') renderLog(); }
-function closeSheets() { $('scrim').classList.add('hidden'); document.querySelectorAll('.sheet').forEach(s => s.classList.add('hidden')); }
+function closeSheets() { $('scrim').classList.add('hidden'); document.querySelectorAll('.sheet').forEach(s => s.classList.add('hidden')); setTimeout(maybeReload, 300); }
 function showHandSummary(id) {
   const h = ui?.hands.find(x => x.id === id);
   if (!h) { toast(ui?.cur?.id === id ? 'This hand is still being played.' : 'That hand is too old to summarize.'); return; }
@@ -1194,8 +1269,10 @@ function showProfile(ap, stack) {
 // ======================================================================= modal, toast
 function modal(html, actions) {
   $('modal-card').innerHTML = html; $('modal').classList.remove('hidden');
-  $('modal-card').onclick = e => { const b = e.target.closest('[data-act]'); if (!b) return; $('modal').classList.add('hidden'); actions[b.dataset.act]?.(); };
+  $('modal-card').onclick = e => { const b = e.target.closest('[data-act]'); if (!b) return; $('modal').classList.add('hidden'); actions[b.dataset.act]?.(); setTimeout(maybeReload, 300); };
 }
+/** switch to a downloaded update, but never while you're at a table or reading something */
+function maybeReload() { if (updatePending && !sit && !overlayOpen()) location.reload(); }
 let toastTimer;
 function toast(text) { const t = $('toast'); t.textContent = text; t.classList.toggle('at-table', !$('table-screen').classList.contains('hidden')); t.classList.remove('hidden'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.add('hidden'), 2600); }
 
@@ -1216,10 +1293,12 @@ for (const evn of ['touchstart', 'pointerdown']) document.addEventListener(evn, 
 if (game.s.current) {
   // the app was closed mid-game (iPhones do this to background apps): offer to pick up where you left off
   const cur = game.s.current, snap = cur.snap;
+  // not going back: settled just as if you'd left the table (winnings, Sal's half, your record and your streak)
   const settle = () => {
-    if (cur.mode === 'cash') game.s.bankroll += (snap?.stacks?.[0] ?? cur.humanStack ?? 0);
-    else if (cur.buyIn && !(snap?.handsHere > 0)) game.s.bankroll += cur.buyIn;
-    game.s.current = null; game.save(); renderLobby();
+    const r = game.settleAbandoned(); renderLobby();
+    if (r?.refunded) toast('No hand had been played, so your entry was refunded.');
+    else if (r?.place) toast(`You finished ${ordinal(r.place)}${r.prize ? ` and won ${money(r.prize)}` : ''}.`);
+    else if (r) toast(`You cashed out ${money(r.cashOut)} (${r.net >= 0 ? 'up' : 'down'} ${money(Math.abs(r.net))})${r.backerPaid ? `. ${BACKER.name} took ${money(r.backerPaid)}` : ''}.`);
   };
   if (snap && snap.names?.length === 5 && cur.mode === 'tourney' && snap.stacks[0] <= 0) artReady.then(() => resumeSitting(snap));   // you were already out: show the result
   else if (snap && snap.names?.length === 5) {
@@ -1227,13 +1306,13 @@ if (game.s.current) {
     modal(`<h2>Welcome back</h2><p>You were in the middle of ${what}. Pick up where you left off?</p>
       <button class="btn primary" data-act="resume">Resume</button><button class="btn" data-act="leave">${cur.mode === 'cash' ? 'Cash out' : 'Leave (forfeit)'}</button>`, {
       resume: () => artReady.then(() => resumeSitting(snap)),
-      leave: () => { if (cur.mode === 'tourney') { game.s.current = null; game.save(); renderLobby(); } else settle(); },
+      leave: settle,
     });
   } else { settle(); toast('Your last game was interrupted; your chips went back into your bankroll.'); }
 }
 window.addEventListener('error', e => { try { log.flag('bug', 'uncaught: ' + e.message, { src: e.filename, line: e.lineno }); } catch { } });
+window.addEventListener('unhandledrejection', e => { try { log.flag('bug', 'uncaught (async): ' + (e.reason?.message ?? e.reason), { stack: String(e.reason?.stack ?? '').slice(0, 800) }); } catch { } });
 // updates: a new version downloads in the background; it switches over as soon as you're not mid-game
-let updatePending = false;
 if ('serviceWorker' in navigator && location.protocol === 'https:' && !window.claude) {
   const hadController = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.register('sw.js').then(r => r.update()).catch(() => {});
@@ -1247,7 +1326,8 @@ if ('serviceWorker' in navigator && location.protocol === 'https:' && !window.cl
   }).catch(() => {});
   navigator.serviceWorker.addEventListener('controllerchange', () => {
     if (!hadController) return;
-    if (!sit) location.reload(); else { updatePending = true; toast('A new version is ready. It will load when you leave the table.'); }
+    updatePending = true;
+    if (!sit) maybeReload(); else { toast('A new version is ready. It will load when you leave the table.'); }
   });
   const checkForUpdate = () => navigator.serviceWorker.getRegistration().then(r => r?.update()).catch(() => {});
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkForUpdate(); });

@@ -14,7 +14,7 @@ export const parse = s => s.trim().split(/\s+/).map(t => RANKS.indexOf(t[0].toUp
 export class RNG {
   constructor(seed = (Math.random() * 2 ** 32) >>> 0) { this.s = seed >>> 0; }
   next() {
-    let t = (this.s += 0x6D2B79F5) >>> 0;
+    let t = this.s = (this.s + 0x6D2B79F5) >>> 0;      // stays a 32-bit number, so long sessions keep their randomness
     t = Math.imul(t ^ (t >>> 15), t | 1);
     t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
@@ -37,58 +37,40 @@ export class Deck {
   deal(n = 1) { const out = this.cards.slice(this.i, this.i + n); this.i += n; return out; }
 }
 
-// straight masks
-const STRAIGHTS = [];
-for (let hi = 12; hi >= 4; hi--) { let m = 0; for (let r = hi - 4; r <= hi; r++) m |= 1 << r; STRAIGHTS.push([hi, m]); }
-STRAIGHTS.push([3, (1 << 12) | 0b1111]);
-function straightHigh(mask) { for (const [hi, m] of STRAIGHTS) if ((mask & m) === m) return hi; return -1; }
-function score(cat, ks) {
-  let v = cat;
-  for (let i = 0; i < 5; i++) v = v * 16 + (ks[i] ?? 0);
-  return v;
+// Hand scores: category * 16^5 + up to five ranks, best first. Bigger is better; equal means a split.
+// (Bit masks, no temporary arrays: this runs millions of times when odds are worked out.)
+const STRAIGHT = new Int8Array(8192).fill(-1);      // rank mask -> highest rank of the best straight in it, or -1
+for (let m = 0; m < 8192; m++) {
+  for (let hi = 12; hi >= 4; hi--) if (((m >> (hi - 4)) & 31) === 31) { STRAIGHT[m] = hi; break; }
+  if (STRAIGHT[m] < 0 && (m & 0b1000000001111) === 0b1000000001111) STRAIGHT[m] = 3;     // A-2-3-4-5
 }
-const counts = new Int8Array(13);
+const top = m => 31 - Math.clz32(m);
+/** the k highest ranks in a mask, packed after v */
+function pack(v, m, k) { for (let i = 0; i < k; i++) { if (m) { const r = top(m); v = v * 16 + r; m &= ~(1 << r); } else v *= 16; } return v; }
 export function evaluate(cards) {
-  counts.fill(0);
-  const suitMask = [0, 0, 0, 0], suitCount = [0, 0, 0, 0];
-  let mask = 0;
-  for (const c of cards) {
-    const r = c >> 2, s = c & 3;
-    counts[r]++; suitMask[s] |= 1 << r; suitCount[s]++; mask |= 1 << r;
+  let s0 = 0, s1 = 0, s2 = 0, s3 = 0, m1 = 0, m2 = 0, m3 = 0, m4 = 0;       // ranks per suit; ranks seen 1+, 2+, 3+, 4 times
+  for (let i = 0; i < cards.length; i++) {
+    const c = cards[i], b = 1 << (c >> 2), s = c & 3;
+    if (s === 0) s0 |= b; else if (s === 1) s1 |= b; else if (s === 2) s2 |= b; else s3 |= b;
+    m4 |= m3 & b; m3 |= m2 & b; m2 |= m1 & b; m1 |= b;
   }
-  let flush = -1;
-  for (let s = 0; s < 4; s++) if (suitCount[s] >= 5) { flush = s; break; }
-  if (flush >= 0) {
-    const sh = straightHigh(suitMask[flush]);
-    if (sh >= 0) return score(8, [sh]);
+  const f = five(s0) ? s0 : five(s1) ? s1 : five(s2) ? s2 : five(s3) ? s3 : 0;
+  if (f && STRAIGHT[f] >= 0) return (8 * 16 + STRAIGHT[f]) * 65536;
+  if (m4) { const q = top(m4); return pack(7 * 16 + q, m1 & ~(1 << q), 1) * 4096; }
+  const t = m3 ? top(m3) : -1;
+  if (t >= 0) { const p = m2 & ~(1 << t); if (p) return ((6 * 16 + t) * 16 + top(p)) * 4096; }
+  if (f) return pack(5, f, 5);
+  if (STRAIGHT[m1] >= 0) return (4 * 16 + STRAIGHT[m1]) * 65536;
+  if (t >= 0) return pack(3 * 16 + t, m1 & ~(1 << t), 2) * 256;
+  if (m2) {
+    const p = top(m2), r = m2 & ~(1 << p);
+    if (r) { const q = top(r); return pack((2 * 16 + p) * 16 + q, m1 & ~(1 << p) & ~(1 << q), 1) * 256; }
+    return pack(16 + p, m1 & ~(1 << p), 3) * 16;
   }
-  const quads = [], trips = [], pairs = [], singles = [];
-  for (let r = 12; r >= 0; r--) {
-    const n = counts[r];
-    if (n === 4) quads.push(r); else if (n === 3) trips.push(r); else if (n === 2) pairs.push(r); else if (n === 1) singles.push(r);
-  }
-  if (quads.length) {
-    let k = -1; for (let r = 12; r >= 0; r--) if (counts[r] && r !== quads[0]) { k = r; break; }
-    return score(7, [quads[0], k]);
-  }
-  if (trips.length && (trips.length > 1 || pairs.length)) {
-    const p = Math.max(trips.length > 1 ? trips[1] : -1, pairs.length ? pairs[0] : -1);
-    return score(6, [trips[0], p]);
-  }
-  if (flush >= 0) {
-    const fr = []; for (let r = 12; r >= 0 && fr.length < 5; r--) if (suitMask[flush] & (1 << r)) fr.push(r);
-    return score(5, fr);
-  }
-  const sh = straightHigh(mask);
-  if (sh >= 0) return score(4, [sh]);
-  if (trips.length) { const rest = [...singles, ...pairs].sort((a, b) => b - a); return score(3, [trips[0], rest[0], rest[1]]); }
-  if (pairs.length >= 2) {
-    const rest = [...singles, ...pairs.slice(2)].sort((a, b) => b - a);
-    return score(2, [pairs[0], pairs[1], rest[0] ?? 0]);
-  }
-  if (pairs.length) return score(1, [pairs[0], singles[0], singles[1], singles[2]]);
-  return score(0, singles);
+  return pack(0, m1, 5);
 }
+/** five or more ranks in a suit mask */
+function five(m) { m &= m - 1; m &= m - 1; m &= m - 1; m &= m - 1; return m !== 0; }
 export const category = sc => Math.floor(sc / 1048576); // 16^5
 export const handName = cards => CATEGORY[category(evaluate(cards))];
 

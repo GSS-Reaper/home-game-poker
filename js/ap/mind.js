@@ -26,13 +26,14 @@ export const CONFLICTS = [
 ];
 const conflictsWith = k => CONFLICTS.filter(p => p.includes(k)).map(p => p[0] === k ? p[1] : p[0]);
 
+const r3 = x => Math.round(x * 1000) / 1000;
 class Belief {
   constructor(prior, n0) { this.prior = prior; this.n0 = n0; this.a = prior * n0; this.b = (1 - prior) * n0; this.n = 0; }
   get mean() { return this.a / (this.a + this.b); }
   get evidence() { return Math.max(0, this.a + this.b - this.n0); }
   update(x, w) { this.a += w * x; this.b += w * (1 - x); this.n++; }
   decay(r) { this.a = this.a * (1 - r) + this.prior * this.n0 * r; this.b = this.b * (1 - r) + (1 - this.prior) * this.n0 * r; }
-  toJSON() { return [this.prior, this.n0, this.a, this.b, this.n]; }
+  toJSON() { return [r3(this.prior), r3(this.n0), r3(this.a), r3(this.b), this.n]; }     // three decimals is plenty, and halves the save
   static from(j) { const x = new Belief(j[0], j[1]); x.a = j[2]; x.b = j[3]; x.n = j[4]; return x; }
 }
 
@@ -120,7 +121,7 @@ export class OpponentModel {
     if (this.get('aggr') > .5 && this.ev('aggr') > 5) return 'aggressive';
     return 'no read yet';
   }
-  toJSON() { return { who: this.who, b: this.b, hyp: this.hyp, sizeReads: this.sizeReads.slice(-40), timeReads: this.timeReads, handsSeen: this.handsSeen }; }
+  toJSON() { return { who: this.who, b: this.b, hyp: this.hyp, sizeReads: this.sizeReads.slice(-40).map(r => ({ ratio: r3(r.ratio), strong: r.strong })), timeReads: this.timeReads, handsSeen: this.handsSeen }; }
   static from(ap, j) {
     const m = new OpponentModel(ap, j.who);
     for (const [k, v] of Object.entries(j.b)) m.b[k] = Belief.from(v);

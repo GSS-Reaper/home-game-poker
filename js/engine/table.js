@@ -123,9 +123,10 @@ export class Table {
     }
     const winners = yield* this.settle(lastRaiser);
     this.applySevenDeuce(winners);
+    if (this.stacks.some(x => !(x >= 0))) throw new Error('a stack went wrong: ' + this.stacks.join(','));
     const net = {}; for (let i = 0; i < this.n; i++) net[i] = this.stacks[i] - startStacks[i];
     this.emit({ type: 'hand_end', hand: hid, board: this.board.slice(), stacks: this.stacks.slice(), net });
-    for (let i = 0; i < this.n; i++) {
+    for (const i of live) {      // only people who were dealt in: someone who went out earlier has gone quiet
       const line = this.players[i].tableTalk?.();
       if (line) this.emit({ type: 'chat', hand: hid, seat: i, chat: line });
     }
@@ -142,22 +143,33 @@ export class Table {
     this.emit({ type: 'blind', hand: this.handId, street: 'preflop', seat, action: kind, amount: amt, to: this.streetBet[seat], pot: this.pot(), stack: this.stacks[seat] });
   }
 
-  view(seat) {
+  /** what everyone has to match right now. Before the flop that's at least the full big blind, even if the player who
+   *  posted it was too short to cover it (unless nobody else can still put chips in). */
+  price(seat) {
     const cur = Math.max(...this.streetBet);
+    return this.street === 'preflop' && cur < this.bb && this.canAct().some(s => s !== seat) ? this.bb : cur;
+  }
+  /** a short all-in raise doesn't reopen the betting: someone who already acted may only call or fold,
+   *  unless what they now face adds up to a full raise */
+  mayRaise(seat, cur) { return this.actedAt[seat] === undefined || cur - this.actedAt[seat] >= this.lastRaiseSize; }
+
+  view(seat) {
+    const cur = this.price(seat);
     const lastRaise = Math.max(this.bb, this.lastRaiseSize);
+    const all = this.streetBet[seat] + this.stacks[seat], maxTo = this.mayRaise(seat, cur) ? all : Math.min(all, cur);
     return {
       hand: this.handId, seat, hole: this.hole[seat], board: this.board.slice(), street: this.street,
       pot: this.pot(), toCall: Math.min(cur - this.streetBet[seat], this.stacks[seat]), currentBet: cur,
-      minRaiseTo: cur + lastRaise, maxTo: this.streetBet[seat] + this.stacks[seat], myStreetBet: this.streetBet[seat],
+      minRaiseTo: cur + lastRaise, maxTo, myStreetBet: this.streetBet[seat],
       stacks: this.stacks.slice(), streetBets: this.streetBet.slice(), inHand: this.inHand(), canAct: this.canAct(),
       button: this.button, bb: this.bb, sb: this.sb, names: this.names, history: this.history,
       positionRank: this.posRank[seat] ?? 0.5, bbSeat: this.bbSeat, sbSeat: this.sbSeat,
-      contrib: this.contrib.slice(),
+      contrib: this.contrib.slice(), raiseClosed: !this.mayRaise(seat, cur),
     };
   }
 
   *bettingRound(first, street) {
-    this.lastRaiseSize = this.bb;
+    this.lastRaiseSize = this.bb; this.actedAt = {};
     let pending = this.orderFrom(first).filter(s => this.canAct().includes(s));
     let lastRaiser = null;
     const ca = this.canAct();
@@ -167,6 +179,7 @@ export class Table {
       if (this.folded.has(seat) || this.allin.has(seat)) continue;
       if (this.inHand().length === 1) break;
       const v = this.view(seat);
+      if (v.toCall === 0 && !v.canAct.some(s => s !== seat)) continue;     // everyone else is all-in for no more: nothing to decide
       const d = yield* this.ask(seat, v);
       const [kind, to] = this.legalize(seat, d, v);
       let amount = 0, label = kind;
@@ -180,6 +193,7 @@ export class Table {
         lastRaiser = seat;
       }
       if (amount) { this.stacks[seat] -= amount; this.contrib[seat] += amount; this.streetBet[seat] += amount; }
+      this.actedAt[seat] = Math.max(v.currentBet, this.streetBet[seat]);
       const wentAllin = this.stacks[seat] === 0 && kind !== 'fold';
       if (wentAllin) this.allin.add(seat);
       this.emit({ type: 'action', hand: this.handId, street, seat, action: label, amount, to: this.streetBet[seat],
@@ -198,7 +212,7 @@ export class Table {
     if (kind === 'raise') {
       const others = v.canAct.filter(s => s !== seat);
       if (v.maxTo <= v.currentBet || others.length === 0) return [v.toCall > 0 ? 'call' : 'check', 0];
-      let to = Math.max(Math.round(d.to ?? 0), v.minRaiseTo);
+      let to = Math.max(Number.isFinite(d.to) ? Math.round(d.to) : 0, v.minRaiseTo);
       to = Math.min(to, v.maxTo);
       return ['raise', to];
     }
@@ -206,13 +220,13 @@ export class Table {
   }
 
   *settle(lastRaiser) {
-    const hid = this.handId;
+    const hid = this.handId, shown = this.pot();      // the whole pot, last hand's rabbit money included, for the screen
     const alive = this.inHand();
     const won = {};
     if (alive.length === 1) {
       const w = alive[0], pot = this.pot();
       this.stacks[w] += pot; won[w] = pot; this.dead = 0;
-      this.emit({ type: 'win', hand: hid, seat: w, amount: pot, put: this.contrib[w], uncontested: true });
+      this.emit({ type: 'win', hand: hid, seat: w, amount: pot, pot: shown, put: this.contrib[w], uncontested: true });
       const v = this.view(w);
       if (yield* this.askShow(w, v, 'won_uncontested')) this.emit({ type: 'show', hand: hid, seat: w, cards: this.hole[w].slice(), voluntary: true });
       return won;
@@ -222,7 +236,7 @@ export class Table {
     const order = this.orderFrom(start).filter(s => alive.includes(s));
     let best = -1;
     for (const s of order) {
-      const show = () => this.emit({ type: 'showdown', hand: hid, seat: s, cards: this.hole[s].slice(), category: CATEGORY[category(scores[s])], score: scores[s] });
+      const show = () => this.emit({ type: 'showdown', hand: hid, seat: s, pot: shown, cards: this.hole[s].slice(), category: CATEGORY[category(scores[s])], score: scores[s] });
       if (scores[s] >= best || this.allin.has(s) || this.revealed.has(s)) { best = Math.max(best, scores[s]); show(); }
       else if (yield* this.askShow(s, this.view(s), lastRaiser == null ? 'lost_checked' : 'lost_showdown')) show();
       else this.emit({ type: 'muck', hand: hid, seat: s });
@@ -241,15 +255,15 @@ export class Table {
       if (contributors === 1 && eligible.length === 1) { returned[eligible[0]] = (returned[eligible[0]] ?? 0) + pot; continue; }
       pot += deadLeft; deadLeft = 0;   // last hand's rabbit money rides with the main pot
       const top = Math.max(...eligible.map(s => scores[s]));
-      const ws = eligible.filter(s => scores[s] === top);
+      const ws = this.orderFrom((this.button + 1) % this.n).filter(s => eligible.includes(s) && scores[s] === top);   // odd chips go to the first winner left of the button
       const share = Math.floor(pot / ws.length); let rem = pot - share * ws.length;
       for (const w of ws) { const a = share + (rem-- > 0 ? 1 : 0); won[w] = (won[w] ?? 0) + a; }
     }
-    if (deadLeft > 0) { const top = Math.max(...alive.map(s => scores[s])); const w = alive.find(s => scores[s] === top); won[w] = (won[w] ?? 0) + deadLeft; }
-    for (const [w, amt] of Object.entries(returned)) { this.stacks[w] += amt; this.emit({ type: 'return', hand: hid, seat: +w, amount: amt }); }
+    if (deadLeft > 0) { const top = Math.max(...alive.map(s => scores[s])); const w = this.orderFrom((this.button + 1) % this.n).find(s => scores[s] === top); won[w] = (won[w] ?? 0) + deadLeft; }
+    for (const [w, amt] of Object.entries(returned)) { this.stacks[w] += amt; this.emit({ type: 'return', hand: hid, seat: +w, amount: amt, stack: this.stacks[w] }); }
     for (const [w, amt] of Object.entries(won)) {
       this.stacks[w] += amt;
-      this.emit({ type: 'win', hand: hid, seat: +w, amount: amt, put: this.contrib[w] - (returned[w] ?? 0), uncontested: false, category: CATEGORY[category(scores[w])], cards: this.hole[w].slice() });
+      this.emit({ type: 'win', hand: hid, seat: +w, amount: amt, pot: shown, put: this.contrib[w] - (returned[w] ?? 0), uncontested: false, category: CATEGORY[category(scores[w])], cards: this.hole[w].slice() });
     }
     return won;
   }

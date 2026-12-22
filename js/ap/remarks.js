@@ -29,8 +29,8 @@ export class Notebook {
     this.night = { no: nightNo, hands: 0, stabs: 0, iChecked: 0, foldsToMe: 0, myBets: 0, wonFromYou: 0, lostToYou: 0, netBB: 0,
       yourStreak: 0, lastEvent: null, bluffShown: null, shownHands: [] };
   }
-  toJSON() { return { ledger: this.ledger, said: this.said }; }
-  load(j) { if (j) { this.ledger = j.ledger ?? this.ledger; this.said = j.said ?? {}; } }
+  toJSON() { return { ledger: this.ledger, said: this.said, night: this.night }; }     // tonight too: that's how nights get counted
+  load(j) { if (j) { this.ledger = j.ledger ?? this.ledger; this.said = j.said ?? {}; this.night = j.night ?? null; } }
 
   /** read one finished hand, from this character's point of view (ap.h has the actions) */
   observe(ap, ev) {

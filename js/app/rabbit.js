@@ -65,8 +65,8 @@ const ANY = ['Huh. Interesting.', 'There you go.', 'Well, now we know.'];
 
 /** someone else at the table comments on a rabbit hunt. With always, somebody always says something
  *  (outcome = what it would have done for the payer: 'hit' | 'pair' | 'miss'). */
-export function rabbitBystander(aps, payerSeat, rng = Math.random, { always = false, outcome = null, won = false, fee = 0 } = {}) {
-  const pool = aps.map((ap, i) => ({ ap, seat: i + 1 })).filter(x => x.seat !== payerSeat && x.ap?.char && x.ap.char.voice !== 'alien');
+export function rabbitBystander(aps, payerSeat, rng = Math.random, { always = false, outcome = null, won = false, fee = 0, stacks = null } = {}) {
+  const pool = aps.map((ap, i) => ({ ap, seat: i + 1 })).filter(x => x.seat !== payerSeat && (!stacks || stacks[x.seat] > 0) && x.ap?.char && x.ap.char.voice !== 'alien');
   const scoffer = pool.find(x => SCOFFERS.has(x.ap.char.family ?? x.ap.char.arch));
   if (scoffer && fee > 0 && !won && rng() < .3) return { seat: scoffer.seat, text: rabbitLine('scoff', scoffer.ap) };
   const greedy = pool.find(x => ['gambler', 'lagfish'].includes(x.ap.char.family ?? x.ap.char.arch));

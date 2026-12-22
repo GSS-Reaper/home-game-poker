@@ -5,6 +5,7 @@
 // Loss sensitivity is the main tilt multiplier (Palomäki B = .598); losses shift
 // play far more than wins; being ahead makes players more careful (Eil & Lien).
 
+const KEPT = ['tilt', 'carry', 'sessionNet', 'sessionPeak', 'scared', 'euphoria', 'boredom', 'foldStreak', 'drinks', 'handsThisSession'];
 export class Affect {
   constructor(ap) {
     this.ap = ap;
@@ -85,6 +86,7 @@ export class Affect {
     if (this.drinks >= 2) s.push(this.drinks >= 4 ? 'tipsy' : 'had a drink or two');
     return s.join(', ') || 'calm';
   }
-  toJSON() { return { tilt: this.tilt, carry: this.carry, sessionNet: this.sessionNet }; }
-  load(j) { this.tilt = j.tilt || 0; this.carry = j.carry || 0; this.sessionNet = j.sessionNet || 0; }
+  // everything about tonight is kept, so a table resumed after the phone closed the app has the same moods and drinks
+  toJSON() { const o = {}; for (const k of KEPT) if (this[k]) o[k] = Math.round(this[k] * 1000) / 1000; return o; }
+  load(j) { for (const k of KEPT) this[k] = j[k] || 0; }
 }

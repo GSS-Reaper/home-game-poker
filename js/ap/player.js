@@ -58,6 +58,7 @@ export class AP {
     this.seatNames = {}; this.seat = null;
     this.pending = [];             // lines queued for after the hand
     this.trace = [];               // per-decision trace (for logs / "what they think")
+    this.met = new Set(); this.left = false;     // who has been at the table tonight; whether this player has gone home
     this.resetHand();
   }
   get traits() { return this.char.traits; }
@@ -82,12 +83,13 @@ export class AP {
     if (this.sessions > 0) betweenSessions(this, hoursSince);
     this.affect.newSession();
     this.notes.startNight(this.sessions);
-    this.handsPlayed = 0;
+    this.handsPlayed = 0; this.met = new Set(); this.left = false;
     this.sessionGreeted = false;
   }
   endSession() {
-    this.sessions++;
-    for (const r of Object.values(this.relations)) r.endSession();
+    if (this.left) return;           // went home earlier tonight: already counted
+    this.left = true; this.sessions++;
+    for (const r of Object.values(this.relations)) r.endSession(this.met.has(r.who));
   }
   /** greeting at the start of a session (the app shows it as table chat) */
   greet(hand = 0) {
@@ -189,12 +191,12 @@ export class AP {
     const h = this.h;
     switch (ev.type) {
       case 'hand_start': {
-        this.resetHand();
+        this.resetHand(); this.handNo = ev.hand;
         this.seatNames = Object.fromEntries(Object.entries(ev.names).map(([k, v]) => [+k, v]));
         this.h.startStacks = ev.stacks.slice(); this.h.bb = ev.bb; this.h.button = ev.button;
         this.h.sbSeat = ev.sbSeat; this.h.bbSeat = ev.bbSeat;
         this.memory.tick();
-        for (const s of Object.keys(this.seatNames)) if (+s !== this.seat) this.rel(+s).decayHand();
+        for (const s of Object.keys(this.seatNames)) if (+s !== this.seat) { this.rel(+s).decayHand(); this.met.add(this.seatNames[s]); }
         break;
       }
       case 'board':
@@ -359,7 +361,7 @@ export class AP {
       else if (net > 5) this.pending.push(['win_needle', { p: .35 }]);
       if (foeName && potBB >= 25) { const r = this.relByName(foeName); r.bigPots++; r.balance += net; }
     }
-    if (h.acts.some(a => a.seat === me) && !winners.includes(me) && h.myActs.length) {
+    if (h.acts.some(a => a.seat === me) && net < 0 && h.myActs.length) {      // (an even split isn't a loss)
       // I lost chips this hand
       if (meIn && sdOpps.length) {
         if (iBluffed) learn.bluffCaught = true;
@@ -486,7 +488,7 @@ export class AP {
   toJSON() {
     return {
       v: 2, char: this.char, offsets: this.offsets, learnLog: this.learnLog.slice(-30), luckTags: this.luckTags,
-      skillDrift: this.skillDrift, sessions: this.sessions,
+      skillDrift: this.skillDrift, sessions: this.sessions, rust: this.rust, handsPlayed: this.handsPlayed,
       // keep what matters: you always, plus the opponents they know best (bounded storage)
       models: Object.fromEntries(Object.entries(this.models).filter(([k, m]) => k === this.humanName || keepNames(this).has(k)).map(([k, m]) => [k, m.toJSON()])),
       relations: Object.fromEntries(Object.entries(this.relations).filter(([k]) => k === this.humanName || keepNames(this).has(k)).map(([k, r]) => [k, r.toJSON()])),
@@ -495,7 +497,7 @@ export class AP {
   }
   static from(j, opts = {}) {
     const ap = new AP(j.char, opts);
-    Object.assign(ap, { offsets: j.offsets || {}, learnLog: j.learnLog || [], luckTags: j.luckTags || 0, skillDrift: j.skillDrift || 0, sessions: j.sessions || 0 });
+    Object.assign(ap, { offsets: j.offsets || {}, learnLog: j.learnLog || [], luckTags: j.luckTags || 0, skillDrift: j.skillDrift || 0, sessions: j.sessions || 0, rust: j.rust || 0, handsPlayed: j.handsPlayed || 0 });
     for (const [k, m] of Object.entries(j.models || {})) ap.models[k] = OpponentModel.from(ap, m);
     for (const [k, r] of Object.entries(j.relations || {})) ap.relations[k] = Relation.from(r);
     ap.memory.load(j.memory || {}); ap.affect.load(j.affect || {}); ap.speaker.load(j.speaker); ap.notes.load(j.notes);

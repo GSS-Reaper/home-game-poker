@@ -24,7 +24,8 @@ export function pressureLens(x) {
     // only "folded to you" spots: the steal
     if (raisedPre > 0 || limpers > 0 || !(late || blind) || action === 'check') return null;
     if (p >= .55) return null;                    // a hand that raises on its own merits; the preflop checks cover it
-    const defend = behind.map(b => clamp(.85 * b.vpip, .1, .9));
+    // the big blind already has chips in and gives up much less (measured from the regulars: about 1.25 x the hands they normally play)
+    const defend = behind.map(b => clamp((b.isBB ? 1.25 : .85) * b.vpip, .1, .92));
     fe = defend.reduce((a, d) => a * (1 - d), 1);
     const R = 2.5 * bb, P = pot;
     const eqC = clamp(eq * .85, 0, 1);
@@ -69,6 +70,8 @@ export function pressureLens(x) {
   const diff = (EVagg - EVpass) / bb;
   const thresh = Math.max(.6, .06 * pot / bb);
   const call = diff > thresh ? 'push' : diff < -thresh ? 'hold' : 'close';
+  // nobody needs to be told off for folding seven-two: a steal with junk is never the lesson
+  if (pre && p < .3 && call === 'push' && !aggressive) return null;
   const fits = call === 'close' || (call === 'push') === aggressive;
   const paras = [];
   // only the factors that decided it: the ones on the winning side first, at most two per side
