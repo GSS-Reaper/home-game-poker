@@ -283,7 +283,7 @@ export function reviewHand(hand, tracker) {
       const behind = pre ? live.filter(s => preOrder.indexOf(s) > preOrder.indexOf(0)).map(s => ({ name: names[s], vpip: tracker.read(names[s]).vpip, isBB: s === start?.bbSeat })) : [];
       st.push = pressureLens({ pre, action, pot, toCall, bb, eq, opps: opps.map(x => x.name), foldRates: opps.map(x => pre ? tracker.read(x.name).foldRate : reader.foldChance(x.seat, toCall > 0 ? 'b' : 'm', e.street)), seenFold: opps.map(x => seenFold(x.name)),
         lastToAct, checkedTo: !pre && toCall === 0 && opps.some(x => checkedSt.has(x.seat)), initiative: !pre && ((e.street === 'flop' && youRaisedPre) || (prevSt && youBetStreet[prevSt])),
-        tex, street: e.street, outs: o ?? 0, behind, late: pre && youLate && start?.sbSeat !== 0 && start?.bbSeat !== 0, blind: start?.sbSeat === 0,
+        tex, street: e.street, outs: o ?? 0, behind, dealt: n, late: pre && youLate && start?.sbSeat !== 0 && start?.bbSeat !== 0, blind: start?.sbSeat === 0,
         p: pre ? preflopPct(you) : null, limpers: [...callersPre].filter(s => !aggressors.has(s)).length, raisedPre, allin: !!e.allin });
       const P = st.push;
       if (P && (st.kind === 'bluff_ok' || st.kind === 'bluff_bad')) {

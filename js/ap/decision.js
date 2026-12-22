@@ -43,6 +43,7 @@ function rangeFloors(ap, view) {
     const pre = acts.filter(e => e.seat === s && e.street === 'preflop');
     const raises = pre.filter(e => e.action === 'raise').length;
     if (pre.some(e => e.action === 'call' || e.action === 'raise')) f = Math.max(0, 1 - m.get('vpip'));
+    if (view.stacks.filter(x => x > 0).length === 2) f *= .6;      // heads-up, everyone is playing far more hands than they did at a full table
     if (raises) { f = Math.max(f, 1 - Math.max(.05, m.get('pfr'))); for (let i = 1; i < raises; i++) f = (1 + f) / 2; }
     for (const e of acts.filter(e => e.seat === s && e.street !== 'preflop')) {
       if (e.action === 'bet' || e.action === 'raise') f += (1 - f) * .2 * (1 - m.get('bluff')) * (e.allin ? 1.3 : 1);
@@ -54,6 +55,13 @@ function rangeFloors(ap, view) {
 }
 
 // ------------------------------------------------------------- main entry
+/** 0..1: how sick this player is of folding to the same person (they've given up 2+ hands in a row to them).
+ *  Patient players shrug it off; impatient ones start calling and betting back. */
+export function fedUp(ap, view, seat) {
+  const p = ap.pushed; if (!p || p.by == null || p.by !== seat) return 0;
+  const hu = view.stacks.filter(x => x > 0).length === 2;
+  return clamp((p.n - (hu ? 1 : 2)) / 4) * clamp(1.25 - ap.char.traits.patience, .15, 1);
+}
 export function decide(ap, view, rng) {
   ap.traceReasons = [];
   ap._sm = stackMods(ap, view);
@@ -96,6 +104,14 @@ function preflop(ap, view, rng) {
   // short-handed: everyone opens up (skilled players most); bubble: medium stacks tighten up
   const nLive = view.stacks.filter(x => x > 0).length;
   if (nLive <= 4) need -= (.05 + .12 * ap.skill) * (5 - nLive) / 2;
+  // heads-up you post a blind every hand: waiting for good cards just bleeds chips, and everyone feels it sooner or later
+  if (nLive === 2) need -= .15 + .06 * ap.skill;
+  // down to the last few blinds: something has to give (clingers hang on longer)
+  const depth = (view.stacks[ap.seat] + view.myStreetBet) / bb;
+  if (depth < 8) need -= .17 * (1 - depth / 9) * (dial(ap, 'stack', 'normal') === 'clinger' ? .5 : 1);
+  const bully = raises.length ? raises[raises.length - 1].seat : nLive === 2 ? view.inHand.find(x => x !== ap.seat) : null;
+  const fed = fedUp(ap, view, bully);
+  if (fed) { need -= .16 * fed; if (fed > .3) reasons.push('tired of folding to them'); }
   const tp = tourneyPressure(ap, view);
   if (tp) { need += .12 * tp; if (tp > .3) reasons.push('scared of busting before the money'); }
 
@@ -157,10 +173,12 @@ function preflop(ap, view, rng) {
     if (!big && nR === 1 && s > callNeed + .2) pRaise = threeBetFreq * 1.2;
     if (!big && nR === 1 && rng.next() < threeBetFreq * .25 * ap.skill) pRaise = 1;   // light 3-bet
     if (ap.handPlan === 'limp_reraise') pRaise = 1;
+    if (fed > .2 && nR === 1 && s > .5 && rng.next() < .35 * fed) pRaise = 1;                 // pushes back
     if (nR >= 2 && pct < .985) pRaise = 0;
     const x = rng.next();
     kind = x < pRaise ? 'raise' : rng.next() < pCall ? 'call' : 'fold';
     if (kind === 'fold' && price < .2 && s > .2) kind = 'call';         // pot odds sanity
+    if (kind === 'fold' && view.toCall >= view.stacks[ap.seat] && price < .36 && s > .3 && rng.next() < .8) kind = 'call';   // the last few chips, at a good price: "I'm in"
     if (kind === 'raise') to = roundAmt(ap, r.to * (nR === 1 ? 3 + rng.uniform(0, .6) : 2.3 + rng.uniform(0, .4)), view);
     const jam = dial(ap, 'jam', 0);
     if (jam && (kind === 'raise' || (kind === 'call' && s > .88)) && s > .8 && rng.next() < jam) { kind = 'raise'; to = view.maxTo; reasons.push('loves to move all-in'); }
@@ -233,6 +251,8 @@ function postflop(ap, view, rng) {
     const g = ap.rel(agg.seat).grudge;
     if (g > .2) { Ecall += .12 * g; reasons.push('has a grudge against you'); }
     Ecall += .06 * ap.rel(agg.seat).rivalry;
+    const fed = fedUp(ap, view, agg.seat);
+    if (fed) { Ecall += .16 * fed; if (fed > .3) reasons.push('tired of being pushed around'); }
     // population default: big bets and raises are mostly honest (R122); credulous players believe more
     if (ratio >= 1) Ecall -= .06 * ap.char.traits.credulity;
   }
@@ -270,6 +290,7 @@ function postflop(ap, view, rng) {
     const folders = opps.filter(o => ap.model(o).has('folds_to_pressure')).length;
     if (folders && folders === opps.length && cls !== 'nuts' && cls !== 'strong') { pBet += .3 * (.4 + skill * .6) * exploitK; reasons.push(opps.length === 1 && opps[0] === ap.humanSeat ? 'thinks you fold too much' : 'thinks they fold too much'); }
     if (friendSoft && (cls === 'air' || cls === 'medium' || (soft > 1 && cls === 'strong'))) pBet *= soft > 1 ? .2 : .4;   // soft play (R140)
+    if (!multi) pBet += .3 * fedUp(ap, view, opps[0]);                                              // had enough: takes a stab themselves
     pBet = clamp(pBet + (ap.offsets.betMore || 0), .02, .97);
     pi.check = 1 - pBet; pi.bet = pBet;
   } else {
@@ -355,6 +376,9 @@ function postflop(ap, view, rng) {
     if (o.kind === 'fold' && cls === 'nuts') o.u -= 5;
     if (o.kind === 'call' && cls === 'air' && toCall > .5 * stack && tilt < .6 && Ecall < .3) o.u -= 2;
   }
+  // the last few chips into a big pot: nobody folds those if they can win at all
+  const cheap = toCall / Math.max(1, P);
+  if (facing && toCall >= stack && cheap < .15 && Ecall > 1.4 * cheap) for (const o of opts) if (o.kind === 'fold') o.u -= 4;
   const raises = opts.filter(o => o.kind === 'raise');
   const cats = opts.filter(o => o.kind !== 'raise');
   if (raises.length) cats.push({ kind: 'raise', u: Math.max(...raises.map(r => r.u)) });

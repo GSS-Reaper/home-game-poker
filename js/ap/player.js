@@ -263,6 +263,11 @@ export class AP {
     const board = ev.board || [];
     const meIn = !h.folded.has(me);
     const winners = Object.entries(ev.net || {}).filter(([, v]) => v > 0).map(([k]) => +k);
+    // hands in a row given up to the same player's bets (see fedUp in decision.js)
+    const gave = h.acts.findIndex(a => a.seat === me && a.action === 'fold');
+    if (gave >= 0) { const by = h.acts.slice(0, gave).filter(a => a.action === 'bet' || a.action === 'raise').at(-1)?.seat ?? (Object.values(this.h.startStacks ?? {}).filter(x => x > 0).length === 2 ? winners[0] : null);
+      if (by != null) this.pushed = this.pushed?.by === by ? { by, n: this.pushed.n + 1 } : { by, n: 1 }; }
+    else if (meIn && played) this.pushed = null;
     // you showed cards you didn't have to: the player most involved gets first say (one reaction per hand, see tableTalk)
     this.showReact = null;
     const youS = this.humanSeat;
@@ -501,6 +506,8 @@ export class AP {
     for (const [k, m] of Object.entries(j.models || {})) ap.models[k] = OpponentModel.from(ap, m);
     for (const [k, r] of Object.entries(j.relations || {})) ap.relations[k] = Relation.from(r);
     ap.memory.load(j.memory || {}); ap.affect.load(j.affect || {}); ap.speaker.load(j.speaker); ap.notes.load(j.notes);
+    // nights weren't counted before v2.31: start from how often you've sat together
+    const L = ap.notes.ledger; if (!L.nights) L.nights = Math.max(0, (ap.relations[ap.humanName]?.sessions ?? 0) - (ap.notes.night ? 1 : 0));
     return ap;
   }
 }

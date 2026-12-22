@@ -14,7 +14,7 @@ const cap = s => s[0].toUpperCase() + s.slice(1);
 const list = xs => xs.length <= 1 ? (xs[0] ?? '') : xs.slice(0, -1).join(', ') + ' and ' + xs.at(-1);
 
 export function pressureLens(x) {
-  const { pre, action, pot, toCall, bb, eq, opps, foldRates, lastToAct, checkedTo, initiative, seenFold, tex, street, outs, behind, late, blind, p, limpers, raisedPre, allin, names } = x;
+  const { pre, action, pot, toCall, bb, eq, opps, foldRates, lastToAct, checkedTo, initiative, seenFold, tex, street, outs, behind, late, blind, dealt, p, limpers, raisedPre, allin, names } = x;
   const aggressive = action === 'bet' || action === 'raise';
   const youDid = aggressive ? 'aggressive' : 'passive';
   const pros = [], cons = [];
@@ -23,21 +23,22 @@ export function pressureLens(x) {
   if (pre) {
     // only "folded to you" spots: the steal
     if (raisedPre > 0 || limpers > 0 || !(late || blind) || action === 'check') return null;
-    if (p >= .55) return null;                    // a hand that raises on its own merits; the preflop checks cover it
-    // the big blind already has chips in and gives up much less (measured from the regulars: about 1.25 x the hands they normally play)
-    const defend = behind.map(b => clamp((b.isBB ? 1.25 : .85) * b.vpip, .1, .92));
+    // how often each one plays back at a raise, by how many hands they play. Measured from the regulars (js/sim/steal.js):
+    // even tight players defend a lot, the big blind most of all
+    const defend = behind.map(b => clamp((b.isBB ? .33 : .21) + .5 * b.vpip, .2, .9)), hu = !!blind && dealt === 2;
     fe = defend.reduce((a, d) => a * (1 - d), 1);
     const R = 2.5 * bb, P = pot;
     const eqC = clamp(eq * .85, 0, 1);
-    EVagg = fe * P + (1 - fe) * (eqC * (P + 2 * R - (blind ? bb : 0)) * .8 - R);
-    EVpass = 0;
+    EVagg = fe * P + (1 - fe) * (eqC * (P + 2 * R - (blind ? bb : 0)) * (hu ? .92 : .8) - R);
+    EVpass = action === 'call' ? Math.max(0, eq * .75 * 2 * bb - toCall) : 0;
     betDesc = 'a raise to about 2.5 big blinds'; passDesc = action === 'fold' ? 'folding' : 'just calling';
     if (behind.length <= 2) pros.push(`only ${behind.length === 1 ? 'one player was' : 'the two blinds were'} left to act`);
     const tight = behind.filter(b => b.vpip < .3), loose = behind.filter(b => b.vpip > .45);
-    if (tight.length) pros.push(`${list(tight.map(b => b.name))} ${tight.length > 1 ? 'play' : 'plays'} few hands (${tight.map(b => pctTxt(b.vpip)).join(', ')} tonight), so they usually fold`);
+    if (tight.length) pros.push(`${list(tight.map(b => b.name))} ${tight.length > 1 ? 'play' : 'plays'} few hands (${tight.map(b => pctTxt(b.vpip)).join(', ')} tonight), so they fold more than most`);
     if (loose.length) cons.push(`${list(loose.map(b => b.name))} ${loose.length > 1 ? 'play' : 'plays'} lots of hands (${loose.map(b => pctTxt(b.vpip)).join(', ')}) and will often call or raise you back`);
-    if (late) pros.push('you were in a late seat, so if called you\'d act last after the flop');
-    if (blind) cons.push('from the small blind you\'ll act first after the flop if called');
+    if (hu) pros.push('with two players left, you\'d act last on every street after the flop');
+    else if (late) pros.push('you were in a late seat, so if called you\'d act last after the flop');
+    if (blind && !hu) cons.push('from the small blind you\'ll act first after the flop if called');
   } else {
     if (eq >= .62 || allin) return null;          // value territory: the value-bet checks handle it
     const facing = toCall > 0;
@@ -70,6 +71,8 @@ export function pressureLens(x) {
   const diff = (EVagg - EVpass) / bb;
   const thresh = Math.max(.6, .06 * pot / bb);
   const call = diff > thresh ? 'push' : diff < -thresh ? 'hold' : 'close';
+  // good hands: not raising them is judged by the starting-hand checks, so only the raise itself counts here
+  if (pre && p >= .55 && !(aggressive && call === 'push')) return null;
   // nobody needs to be told off for folding seven-two: a steal with junk is never the lesson
   if (pre && p < .3 && call === 'push' && !aggressive) return null;
   const fits = call === 'close' || (call === 'push') === aggressive;

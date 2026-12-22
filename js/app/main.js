@@ -27,7 +27,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 // freeze monitor: notices when the app stops ticking (or a step runs long) and notes what it was doing,
 // plus where your recent taps landed, so a "the app froze" flag shows exactly what happened
 const diag = {
-  phase: 'starting', stalls: [], taps: [], lastTick: performance.now(), hiddenAt: -1e9, lastProgress: performance.now(), pending: [], dead: [],
+  phase: 'starting', stalls: [], taps: [], lastTick: performance.now(), wasHidden: false, lastProgress: performance.now(), pending: [], dead: [],
   note(kind, ms, phase = this.phase, more = {}) { const e = { kind: 'stall', what: kind, ms: Math.round(ms), phase, nowPhase: this.phase, hand: ui?.handId ?? null, at: Date.now(), screen: screenState(), ...more }; this.stalls.push(e); if (this.stalls.length > 20) this.stalls.shift(); try { log.put(e); } catch {} try { checkpoint(); } catch {} },
   slow(what, t0) { const ms = performance.now() - t0; if (ms > 800) this.note(what + ' took long', ms); },
   progress() { this.lastProgress = performance.now(); this.stuckNoted = false; },
@@ -46,7 +46,8 @@ function screenState() {
 }
 function checkpoint() { if (typeof log === 'undefined') return; log.checkpoint({ version: VERSION, phase: diag.phase, trouble: diag.stalls.slice(-8), taps: diag.recentTaps().slice(-15), screen: screenState(), log: ui?.logLines?.slice(-15).map(l => l.replace(/<[^>]+>/g, '')) }); }
 // 1) the app itself stops (nothing runs for a while)
-setInterval(() => { const now = performance.now(), gap = now - diag.lastTick; diag.lastTick = now; if (gap > 2500 && now - diag.hiddenAt > gap + 1000 && document.visibilityState === 'visible') diag.note('app stopped responding', gap, diag.tickPhase); diag.tickPhase = diag.phase; }, 500);
+setInterval(() => { const now = performance.now(), gap = now - diag.lastTick; diag.lastTick = now; const away = diag.wasHidden; if (document.visibilityState === 'visible') diag.wasHidden = false;   // the phone was locked or in another app: a pause there isn't a freeze
+  if (gap > 2500 && !away && document.visibilityState === 'visible') diag.note('app stopped responding', gap, diag.tickPhase); diag.tickPhase = diag.phase; }, 500);
 // 2) the app runs but the game isn't moving and nothing is waiting on you
 setInterval(() => {
   if (document.visibilityState !== 'visible' || typeof sit === 'undefined' || !sit || !ui?.busy) return;
@@ -66,11 +67,11 @@ document.addEventListener('pointerdown', e => {
   if (btn) { rec[3] = btn; diag.pending.push(rec); setTimeout(() => { const i = diag.pending.indexOf(rec); if (i < 0) return; diag.pending.splice(i, 1); const now = performance.now(); diag.dead = diag.dead.filter(d => now - d < 15000); diag.dead.push(now); if (diag.dead.length >= 3 && !diag.deadNoted) { diag.deadNoted = true; setTimeout(() => diag.deadNoted = false, 30000); diag.note('taps not registering', 0, diag.phase, { tapAt: [Math.round(e.clientX), Math.round(e.clientY)], button: btn.id || btn.textContent.trim().slice(0, 20), coveredBy: covered, top: (document.elementFromPoint(e.clientX, e.clientY)?.outerHTML || '').slice(0, 160) }); } }, 1200); }
 }, { capture: true, passive: true });
 document.addEventListener('click', e => { for (const p of diag.pending.slice()) if (p[3]?.contains(e.target)) { p[2] = true; diag.pending.splice(diag.pending.indexOf(p), 1); } }, { capture: true });
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') { diag.hiddenAt = performance.now(); checkpoint(); } });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') { diag.wasHidden = true; checkpoint(); } else diag.lastProgress = performance.now(); });
 window.addEventListener('pagehide', () => checkpoint());
 setInterval(() => { if (typeof sit !== 'undefined' && sit && ui?.busy) checkpoint(); }, 4000);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const VERSION = 'v2.31.0';
+const VERSION = 'v2.32.0';
 const READ_LABEL = { bluffs_big: 'bluff with big bets', always_stabs: 'bet whenever checked to', folds_to_pressure: 'fold under pressure', calls_everything: 'call everything', raise_means_monster: 'only raise with monsters', big_means_strong: 'bet big when strong', snap_is_weak: 'act fast when weak', tight_player: 'only play premium hands' };
 
 const game = new Game(saved); saved = null;
@@ -723,7 +724,8 @@ async function animate(ev) {
       break;
     }
     case 'hand_end':
-      if (ui.cur) { ui.cur.holes = Object.fromEntries(Object.entries(sit.table.hole || {}).map(([k, v]) => [k, v.slice()])); ui.cur.board = sit.table.board.slice(); ui.cur.end = ev.stacks.slice(); ui.hands.push(ui.cur); try { ui.session.add(ui.cur, ui.cur.events); } catch (e) { console.warn('recap', e); } try { ui.lastCoachHand = ui.cur; let r = null; try { r = ui.cur.you ? reviewHand(ui.cur, ui.coach) : null; } catch (e) { console.warn('review', e); } ui.cur.review = r; ui.coach.add(ui.cur); if (r) tallyReview(ui.coach, r); if (r?.moment) ui.coach.night.note(r.steps[r.moment.i], ui.cur); sit.coachNotes = () => ui?.coach?.toJSON(); ui.handCount = (ui.handCount ?? 0) + 1; coachModel.addHand(ui.cur, r, { handNo: ui.handCount, think: ui.cur.think ?? [] }); if (coachModel.d.tiltPlan && coachModel.justLostBig()) setTimeout(() => toast(`Big pot gone. Your plan: next 3 hands, strong hands only.`), 900); } catch (e) { console.warn('coach', e); } if (ui.hands.length > 40) ui.hands.shift(); ui.cur = null; }
+      if (log.hand) log.hand.you = sit.table.hole[0]?.slice();      // your cards, so the coach's advice can be checked from the logs
+  if (ui.cur) { ui.cur.holes = Object.fromEntries(Object.entries(sit.table.hole || {}).map(([k, v]) => [k, v.slice()])); ui.cur.board = sit.table.board.slice(); ui.cur.end = ev.stacks.slice(); ui.hands.push(ui.cur); try { ui.session.add(ui.cur, ui.cur.events); } catch (e) { console.warn('recap', e); } try { ui.lastCoachHand = ui.cur; let r = null; try { r = ui.cur.you ? reviewHand(ui.cur, ui.coach) : null; } catch (e) { console.warn('review', e); } ui.cur.review = r; ui.coach.add(ui.cur); if (r) tallyReview(ui.coach, r); if (r?.moment) ui.coach.night.note(r.steps[r.moment.i], ui.cur); sit.coachNotes = () => ui?.coach?.toJSON(); ui.handCount = (ui.handCount ?? 0) + 1; coachModel.addHand(ui.cur, r, { handNo: ui.handCount, think: ui.cur.think ?? [] }); if (coachModel.d.tiltPlan && coachModel.justLostBig()) setTimeout(() => toast(`Big pot gone. Your plan: next 3 hands, strong hands only.`), 900); } catch (e) { console.warn('coach', e); } if (ui.hands.length > 40) ui.hands.shift(); ui.cur = null; }
       ui.handOver = true; ui.fast = false; $('ffwd').classList.add('hidden');
       if (sit.table.rabbit?.length) ui.rabbit = { hand: ev.hand, cards: sit.table.rabbit.slice(), board: ev.board.slice(), holes: Object.fromEntries(Object.entries(sit.table.hole || {}).map(([k, v]) => [k, v.slice()])), folded: new Set(ui.folded), taken: false, record: ui.hands[ui.hands.length - 1] };
       updateStacks(ev.stacks);

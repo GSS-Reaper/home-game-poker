@@ -146,6 +146,12 @@ function upgrade(d) {
   d.calib ??= { self: { n: 0, match: 0, over: 0, under: 0 }, sure: { n: 0, right: 0 }, unsure: { n: 0, right: 0 } };   // rule 209
   d.prac ??= [];                                                                  // last 20 practice answers (1 right / 0 wrong), rule 215
   d.disputes ??= 0; d.tiltPlan ??= null; d.relapse ??= {};
+  // v2.32: until now the pressure check expected steals to work far too often and never counted your raises, so its record means nothing:
+  // start it again, drop the practice spots and the focus that came from it
+  if (!d.prefs.v32) {
+    d.prefs.v32 = 1; d.topics.missed_pressure = topicRec(); d.pushes = { ...(d.pushes ?? { hold: 0, holdForced: 0 }), push: 0, pushTaken: 0 };
+    d.spots = d.spots.filter(x => x.topic !== 'missed_pressure'); if (d.focus?.topic === 'missed_pressure') d.focus = null;
+  }
   for (const x of d.spots) x.stab ??= x.box ? BOXES[x.box] : 0;                // Leitner box → memory strength in days
 }
 function blankBucket() { return { dealt: 0, vpip: 0, acts: 0, aggr: 0, ms: 0, msN: 0, dec: 0, errW: 0 }; }
