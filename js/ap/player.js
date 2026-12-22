@@ -130,6 +130,13 @@ export class AP {
     return d;
   }
 
+  /** a hand being picked up again after the app closed: what they did the first time stands */
+  redo(d, was) {
+    if (d.kind === was.k && (d.to ?? 0) === (was.to ?? 0)) return;
+    const a = this.h.myActs.at(-1), t = this.trace.at(-1);
+    if (a) a.kind = was.k; if (t) { t.kind = was.k; t.to = was.to; }
+  }
+
   showVoluntarily(view, reason) {
     const t = this.traits, rng = this.rng;
     if (reason === 'won_uncontested') {

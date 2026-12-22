@@ -65,6 +65,12 @@ async function flush() {
     } catch (e) { console.warn('disk save', e); if (!q.quick) onFail?.(); }
   }
 }
+// ---- the hand being played right now: a small separate note, rewritten after every action, so closing the app
+// mid-hand brings you back to the same cards. It only counts if it belongs to the game that's saved.
+const HAND = 'hgp.v2.hand';
+export const saveHand = h => setLS(HAND, JSON.stringify(h));
+export const readHand = () => { try { return JSON.parse(getLS(HAND) ?? 'null'); } catch { return null; } };
+export const dropHand = () => delLS(HAND);
 /** called when a save reached neither copy */
 export function onSaveFailed(fn) { onFail = fn; }
 export const settled = async () => { while (running) await running; };

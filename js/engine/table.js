@@ -56,24 +56,44 @@ export class Table {
     return r.value;
   }
 
+  // Everything needed to rebuild this hand is kept in `tape`: the deck, and every answer in order. Passing a tape to
+  // playHand() replays it: same cards, same actions, then the hand carries on from there.
+  /** what this seat did here when the hand was first played (null once the replay has caught up) */
+  before(seat, kind) {
+    if (!this.past.length) return null;
+    const a = this.past.shift();
+    if (a.s !== seat || (kind === 'show') !== ('show' in a)) throw new Error('the saved hand does not match');
+    return a;
+  }
   *ask(seat, view) {
-    const p = this.players[seat];
-    if (p.interactive) return yield { type: 'decide', seat, view };
-    return p.decide(view);
+    const p = this.players[seat], was = this.before(seat, 'act');
+    let d;
+    if (p.interactive) d = was ? { kind: was.k, to: was.to, think: was.t, ms: was.ms } : yield { type: 'decide', seat, view };
+    else {
+      d = p.decide(view);           // on a replay too, so they remember having thought about it
+      if (was) { p.redo?.(d, was); d = { ...d, kind: was.k, to: was.to, think: was.t, line: was.line ? { text: was.line } : null }; }
+    }
+    this.tape.acts.push({ s: seat, k: d?.kind, to: d?.to, t: d?.think, line: d?.line?.text, ms: d?.ms });
+    return d;
   }
   *askShow(seat, view, reason) {
-    const p = this.players[seat];
-    if (p.interactive) return !!(yield { type: 'show', seat, view, reason });
-    return !!p.showVoluntarily?.(view, reason);
+    const p = this.players[seat], was = this.before(seat, 'show');
+    let r;
+    if (p.interactive) r = was ? was.show : !!(yield { type: 'show', seat, view, reason });
+    else { r = !!p.showVoluntarily?.(view, reason); if (was) r = was.show; }
+    this.tape.acts.push({ s: seat, show: r });
+    return r;
   }
 
-  *playHand() {
+  *playHand(tape = null) {
     const live = []; for (let i = 0; i < this.n; i++) if (this.stacks[i] > 0) live.push(i);
     if (live.length < 2) return null;
     const hid = ++this.handId;
     this.button = this.nextSeat(this.button, s => this.stacks[s] > 0);
     this.history = [];
     const deck = new Deck(this.rng);
+    if (tape) deck.cards = tape.deck.slice();
+    this.tape = { deck: deck.cards, acts: [] }; this.past = tape ? tape.acts.slice() : [];
     this.board = [];
     this.folded = new Set(); for (let i = 0; i < this.n; i++) if (this.stacks[i] <= 0) this.folded.add(i);
     this.allin = new Set(); this.revealed = new Set();

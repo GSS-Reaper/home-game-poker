@@ -7,7 +7,8 @@ import { AP } from '../ap/player.js';
 import { Director } from '../ap/expression.js';
 import { VENUES, venueForBankroll } from './venues.js';
 import { ALIENS } from './aliens.js';
-import { writeStore, onSaveFailed } from './store.js';
+import { writeStore, onSaveFailed, saveHand, readHand, dropHand } from './store.js';
+import { foldIn } from './book.js';
 
 export const CASH_STAKES = [
   { id: 'c1', label: '10¢/20¢', sb: 10, bb: 20, buyIn: 2000 },
@@ -59,7 +60,7 @@ export class Game {
     if (!s) {
       const roster = defaultRoster((Math.random() * 1e9) | 0);
       s = { v: 2, bankroll: START_BANKROLL, infusions: 0, settings: { ...DEFAULT_SETTINGS }, ladder: { unlocked: 1, history: [] },
-        roster: roster.map(c => ({ char: c })), lastSeen: {}, sessionCount: 0, lastPlayedAt: null, career: { hands: 0, net: 0, tourneys: 0, cashes: 0, wins: 0 }, current: null };
+        roster: roster.map(c => ({ char: c })), lastSeen: {}, sessionCount: 0, lastPlayedAt: null, career: { hands: 0, net: 0, tourneys: 0, cashes: 0, wins: 0 }, current: null, book: {}, bookFrom: Date.now() };
     }
     s.settings = { ...DEFAULT_SETTINGS, ...s.settings };
     if (!s.settings.coachIntro) { s.settings.coach = true; s.settings.coachIntro = true; }   // the coach starts switched on once, so it can be found
@@ -139,7 +140,7 @@ export class Game {
       // every face is taken: someone you barely know, and who doesn't suit this table, moves away to make room
       if (!facesLeft(used)) {
         const out = this.barelyKnown().filter(r => Math.abs(r.char.skill - target) >= .15).sort((a, b) => Math.abs(b.char.skill - target) - Math.abs(a.char.skill - target))[0];
-        if (out) { this.s.roster.splice(this.s.roster.indexOf(out), 1); used.delete(out.char.name); }
+        if (out) { this.s.roster.splice(this.s.roster.indexOf(out), 1); used.delete(out.char.name); this.forget(out.char.name); }
       }
       const arch = target > .7 ? this.rng.pick(['grinder', 'grinder', 'thinker', 'omc']) : target > .5 ? this.rng.pick(['grinder', 'omc', 'thinker', 'weaktight', 'lagfish']) : null;
       const lo = Math.max(.08, target - .12), hi = Math.min(.95, target + .12);
@@ -156,7 +157,7 @@ export class Game {
     const r = this.s.roster;
     if (r.length > 22 && this.rng.chance(.35)) {
       const cand = this.barelyKnown();
-      if (cand.length) { const out = this.rng.pick(cand); this.s.roster.splice(r.indexOf(out), 1); }
+      if (cand.length) { const out = this.rng.pick(cand); this.s.roster.splice(r.indexOf(out), 1); this.forget(out.char.name); }
     }
     if (this.rng.chance(.3)) {
       const used = new Set([...r.map(x => x.char.name), this.settings.humanName]), taken = new Set(r.map(x => x.char.arch));
@@ -249,6 +250,8 @@ export class Game {
    *  refund: the game can't be reopened through no fault of yours, so a tournament entry comes back. */
   settleAbandoned({ refund = false } = {}) {
     const cur = this.s.current; if (!cur) return null;
+    if (!refund) this.finishHand();
+    dropHand(); this.keepReads();
     const snap = cur.snap; let r = null;
     if (cur.mode === 'cash') {
       const st = CASH_STAKES.find(x => x.id === snap?.stakeId), stack = snap ? snap.stacks[0] + (snap.deadFrom?.[0] ?? 0) : cur.humanStack ?? 0;
@@ -260,6 +263,26 @@ export class Game {
     }
     this.s.current = null; this.save(); return r;
   }
+  /** the hand you were in when the app closed, if it belongs to the game that's saved: { at, rng, deck, acts, shown } */
+  openHand() {
+    const cur = this.s.current, h = cur?.snap ? readHand() : null;
+    return h && h.game === cur.startedAt && h.hand === cur.snap.handsHere && Array.isArray(h.deck) && h.deck.length === 52 && Array.isArray(h.acts) && h.at?.stacks?.length === 6 ? h : null;
+  }
+  /** you're not going back to that hand: it's played out without you (you check or fold), so what you'd put in counts */
+  finishHand() {
+    const h = this.openHand(); if (!h) return;
+    const snap = this.s.current.snap;
+    try {
+      const sit = new Sitting(this, snap.mode, { stake: CASH_STAKES.find(x => x.id === snap.stakeId), level: snap.level, resume: snap }, null);
+      const startStacks = sit.table.stacks.slice(), g = sit.beginHand(); let r = g.next();
+      while (!r.done) r = g.next(r.value.type === 'decide' ? { kind: 'fold' } : false);
+      sit.afterHand({ startStacks });
+    } catch (e) { console.warn('could not finish the open hand', e); }
+  }
+  /** what the coach saw of everyone in the game that's ending joins what it has seen of them before */
+  keepReads() { const p = this.s.current?.snap?.coach?.p; if (p) foldIn(this.s.book ??= {}, p); }
+  /** someone moved away: a newcomer may one day use the same name */
+  forget(name) { if (this.s.book) delete this.s.book[name]; }
   needsInfusion() { return false; }
   takeInfusion() { this.s.bankroll += INFUSION; this.s.infusions++; this.save(); }
   roomVenue() { return venueForBankroll(this.s.bankroll / 100); }
@@ -283,7 +306,9 @@ export class Sitting {
     else { this.level = cfg.level === 'far' ? game.farLevel() : LADDER[cfg.level - 1]; target = this.level.skill; venueId = this.level.venue; }
     this.venueId = venueId;
     this.target = target;
-    const snap = cfg.resume || null;
+    // closed mid-hand? then the table is put back exactly as it was when that hand was dealt
+    this.open = cfg.resume ? game.openHand() : null;
+    const snap = this.open ? { ...cfg.resume, ...this.open.at } : cfg.resume || null;
     if (snap) venueId = this.venueId = snap.venueId;
     if (!snap && cfg.level !== 'far') game.rotate();
     const far = this.level?.far;
@@ -311,7 +336,7 @@ export class Sitting {
     }
     if (snap) stacks = snap.stacks.slice();
     this.table = new Table(players, { sb, bb, stacks, rng: new RNG(game.rng.int(2 ** 31)),
-      sevenDeuce: { on: S.sevenDeuce, bbs: SEVEN_DEUCE_BBS }, firstHandId: game.s.career.hands, dead: snap?.dead ?? 0, deadFrom: snap?.deadFrom ?? {} });
+      sevenDeuce: { on: this.open ? !!this.open.sevenDeuce : S.sevenDeuce, bbs: SEVEN_DEUCE_BBS }, firstHandId: game.s.career.hands, dead: snap?.dead ?? 0, deadFrom: snap?.deadFrom ?? {} });
     this.table.listeners.push(ev => { if (ev.type === 'hand_start') this.director.newHand(ev.hand); });
     this.handsHere = snap ? snap.handsHere : 0;
     if (snap) { this.table.button = snap.button; if (snap.sb) this.table.setBlinds(snap.sb, snap.bb, 0); }
@@ -338,6 +363,20 @@ export class Sitting {
   get humanSeat() { return 0; }
   get humanStack() { return this.table.stacks[0]; }
 
+  /** deal the next hand, or carry on with the one that was open when the app closed. Drive the returned generator. */
+  beginHand() {
+    const t = this.table, h = this.open; this.open = null;
+    if (this.mode === 'tourney') for (const ap of this.aps) ap.tourney = { paid: 2 };
+    if (h) this.aps.forEach((ap, i) => { if (h.rng?.[i] != null) ap.rng.s = h.rng[i]; });
+    this.note = { game: this.game.s.current?.startedAt, hand: this.handsHere, sevenDeuce: !!t.sevenDeuce?.on, rng: this.aps.map(a => a.rng.s),
+      at: { names: this.aps.map(a => a.name), stacks: t.stacks.slice(), button: t.button, sb: t.sb, bb: t.bb, blindLevel: this.blindLevel ?? 0,
+        seen: [...this.seen], empty: { ...this.empty }, dead: t.dead ?? 0, deadFrom: { ...t.deadFrom }, gone: this.aps.filter(a => a.left).map(a => a.name) } };
+    return t.playHand(h);
+  }
+  /** write down the hand so far. shown: how many of its events you've already watched */
+  noteHand(shown) { if (this.note && this.table.tape) saveHand({ ...this.note, ...this.table.tape, shown }); }
+  dropHand() { this.note = null; dropHand(); }
+
   /** before each hand: rebuys (cash), blinds (tourney) */
   prepareHand() {
     const t = this.table, S = this.game.settings;
@@ -361,6 +400,7 @@ export class Sitting {
       // never leave you sitting alone while someone is on their way: they arrive now
       const live = () => t.stacks.filter(x => x > 0).length;
       for (const [seat, k] of Object.entries(this.empty)) if (live() < 2 && k > 0) this.seatNewcomer(+seat, notes);
+      if (notes.some(n => n.kind === 'join' || n.kind === 'leave')) { this.snapshot(); this.game.save(); }
     } else {
       for (const ap of this.aps) ap.tourney = { paid: 2 };
       if (S.risingBlinds) {
@@ -385,8 +425,8 @@ export class Sitting {
     const ap = this.game.apFromRecord(rec, this.director);
     const hoursSince = this.game.s.lastSeen[ap.name] ? (Date.now() - this.game.s.lastSeen[ap.name]) / 3.6e6 : 24;
     ap.startSession(hoursSince);
-    this.aps[i - 1] = ap; this.table.players[i] = ap; this.table.stacks[i] = this.stake.buyIn;
-    this.seen.add(ap.name); delete this.empty[i];
+    this.aps[i - 1] = ap; this.table.players[i] = ap; this.table.names[i] = ap.name; ap.seat = i; this.table.stacks[i] = this.stake.buyIn;
+    this.seen.add(ap.name); delete this.empty[i]; this.game.saveAP(ap);
     const g = ap.greet(0);
     notes.push({ seat: i, kind: 'join', name: ap.name, text: `${ap.name} sits down with ${money(this.stake.buyIn)}`, greet: g?.text });
   }
@@ -413,7 +453,7 @@ export class Sitting {
     this.game.s.lastPlayedAt = Date.now();
     if (this.game.s.current && this.mode === 'cash') this.game.s.current.humanStack = t.stacks[0];
     this.snapshot();
-    this.game.save();
+    this.game.save(); this.dropHand();
   }
   rebuyHuman() {
     if (this.mode !== 'cash' || !this.game.canAfford(this.stake.buyIn)) return false;
@@ -462,6 +502,7 @@ export class Sitting {
       result = g.recordTourney(this.level, 6 - order.indexOf(0), this.paid ?? this.level.buyIn);
     }
     for (const ap of this.aps) { ap.endSession(); g.saveAP(ap); }
+    this.dropHand(); g.keepReads();
     g.s.sessionCount++; g.s.current = null; g.s.lastPlayedAt = Date.now();
     g.save();
     this.log?.event({ type: 'session_end', result });

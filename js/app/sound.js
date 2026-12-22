@@ -1,9 +1,9 @@
 // Table sounds, synthesized on the fly (no audio files, works offline): card flicks, chip clacks,
 // knuckle-knock checks, a soft chime when it's your turn, and chips sliding to the winner.
-let ctx = null, master = null, on = true;
+let ctx = null, master = null, on = true, hushed = false;
 
 function ensure() {
-  if (!on) return null;
+  if (!on || hushed) return null;
   if (!ctx) {
     const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return null;
     ctx = new AC(); master = ctx.createGain(); master.gain.value = .55; master.connect(ctx.destination);
@@ -14,6 +14,8 @@ function ensure() {
 // iPhones only allow sound after a tap: unlock on the first touch
 export function unlockAudio() { ensure(); }
 export function setSound(v) { on = !!v; }
+/** silence while a hand is being put back on the table */
+export function hush(v) { hushed = !!v; }
 
 function noise(dur) {
   const b = ctx.createBuffer(1, Math.max(1, Math.floor(ctx.sampleRate * dur)), ctx.sampleRate);

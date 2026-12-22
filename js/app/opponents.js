@@ -1,4 +1,4 @@
-// "Who you're up against": how the other players' patterns tonight should change this decision.
+// "Who you're up against": how the other players' patterns (tonight and in earlier games) should change this decision.
 // Each case reads a specific habit (blind stealing, re-raising a lot, betting every flop, tight raisers, frequent
 // limpers, maniacs) from the tracker, says what it means for this spot, and weighs whether loosening up (or tightening)
 // is the right adjustment — including whether you're already playing too many hands.
@@ -23,14 +23,14 @@ export function opponentLens(x) {
     const r = tracker.read(opener.name);
     if (r.steal != null && r.steal >= .45 && r.st.stealOpp >= 5) {
       kind = 'steal'; const range = Math.min(.9, r.steal * .95);       // roughly the share of hands he raises from there
-      P.push(`${opener.name} has raised ${r.st.steal} of the ${r.st.stealOpp} times it was folded to them in a late seat tonight${r.st.stealVsYou >= 2 ? ` — ${r.st.stealVsYou} of those with you in the blinds` : ''}. That's raising with something like the ${top(1 - range)} of hands, so their raise here says little about their cards.`);
+      P.push(`${opener.name} has raised ${r.st.steal} of the ${r.st.stealOpp} times it was folded to them in a late seat ${r.span}${r.st.stealVsYou >= 2 ? ` — ${r.st.stealVsYou} of those with you in the blinds` : ''}. That's raising with something like the ${top(1 - range)} of hands, so their raise here says little about their cards.`);
       const valueLine = 1 - range * .35, defendLine = 1 - range * (isBB ? .8 : .55);
       const f3 = r.foldTo3b, calls3 = f3 != null && f3 < .35;
       if (p >= valueLine) { rec = 'raise'; P.push(`Your hand (${top(p)} of starting hands) is well ahead of that many hands. Re-raise: it gets more money in while you're ahead and puts you in charge of the hand.`); }
       else if (p >= defendLine) {
         rec = isBB ? (f3 != null && f3 >= .6 ? 'raise' : 'call') : (f3 != null && f3 >= .55 ? 'raise' : 'fold');
         P.push(isBB ? `Your hand (${top(p)}) is better than much of what they raise with here, and from the big blind you already have money in, so this is a hand to defend rather than give up.` : `Your hand (${top(p)}) is middling against the hands they raise. From the small blind, calling is weak because you'll act first after the flop and the big blind can still raise.`);
-        if (f3 != null) P.push(f3 >= .55 ? `They've folded to ${r.st.f3b} of ${r.st.f3bOpp} re-raises tonight, so a re-raise wins the pot outright often — that's the best way to punish the stealing.` : calls3 ? `They rarely fold to re-raises (${r.st.f3bOpp - r.st.f3b} of ${r.st.f3bOpp} times they continued), so re-raise only your better hands and ${isBB ? 'call with hands that play well after the flop' : 'fold the rest'}.` : '');
+        if (f3 != null) P.push(f3 >= .55 ? `They've folded to ${r.st.f3b} of ${r.st.f3bOpp} re-raises ${r.span}, so a re-raise wins the pot outright often — that's the best way to punish the stealing.` : calls3 ? `They rarely fold to re-raises (${r.st.f3bOpp - r.st.f3b} of ${r.st.f3bOpp} times they continued), so re-raise only your better hands and ${isBB ? 'call with hands that play well after the flop' : 'fold the rest'}.` : '');
       } else { rec = 'fold'; P.push(`Even against someone raising this often, your hand (${top(p)}) is too weak to play when you have to act first. Playing more hands here means decent aces, pairs, and cards close in rank and of one suit, not everything.`); }
       const strongShown = r.shownBig.filter(c => c === 'strong' || c === 'nuts').length;
       if (r.shownBig.length >= 2 && strongShown / r.shownBig.length > .6) P.push(`One caution: when we've seen their cards after big bets, they've mostly been strong — they may be raising often but not wildly.`);
@@ -43,7 +43,7 @@ export function opponentLens(x) {
     const r = tracker.read(opener.name);
     if (r.n >= 15 && r.vpip < .18) {
       kind = 'nit_raise';
-      P.push(`${opener.name} plays very few hands (${r.st.vpip} of ${r.n} tonight) and raises even fewer (${r.st.pfr}). When a player like that raises, it usually means a strong hand.`);
+      P.push(`${opener.name} plays very few hands (${r.st.vpip} of ${r.n} ${r.span}) and raises even fewer (${r.st.pfr}). When a player like that raises, it usually means a strong hand.`);
       rec = p >= .9 ? 'continue' : 'fold';
       P.push(rec === 'fold' ? `Your hand (${top(p)}) is behind most of what they raise with. This is a spot to tighten up, not loosen: let them have it.` : `Your hand (${top(p)}) is strong enough to continue even against a tight raiser, but be ready to slow down after the flop if they keep betting.`);
       label = rec === 'fold' ? 'Tight player raised: tighten up' : 'Tight raiser, but your hand holds up';
@@ -54,7 +54,7 @@ export function opponentLens(x) {
     const r = tracker.read(villain);
     if (r.threeBet != null && r.threeBet >= .15 && r.st.tbOpp >= 6) {
       kind = 'threebettor';
-      P.push(`${villain} re-raises a lot: ${r.st.tb} of ${r.st.tbOpp} times they faced a raise tonight (most players re-raise well under 10%). Their re-raise here doesn't have to mean a huge hand.`);
+      P.push(`${villain} re-raises a lot: ${r.st.tb} of ${r.st.tbOpp} times they faced a raise ${r.span} (most players re-raise well under 10%). Their re-raise here doesn't have to mean a huge hand.`);
       rec = p >= .82 ? (p >= .93 ? 'raise' : 'continue') : 'fold';
       P.push(rec === 'fold' ? `Even so, your hand (${top(p)}) is too weak to keep playing a bigger pot${toCall ? '' : ''}. Folding your weakest hands is fine; it's the good hands you can't let them push off.` : `Your hand (${top(p)}) is too good to fold to someone who re-raises this often. ${rec === 'raise' ? 'Re-raise again.' : 'Call, or re-raise with the best of these.'}`);
       label = rec === 'fold' ? 'Frequent re-raiser, but fold this one' : 'Don\'t let a frequent re-raiser push you off';
@@ -78,7 +78,7 @@ export function opponentLens(x) {
     const r = tracker.read(villain);
     if (r.cbet != null && r.cbet >= .8 && r.st.cbOpp >= 5) {
       kind = 'cbettor';
-      P.push(`${villain} bets the flop almost every time they raised before it (${r.st.cb} of ${r.st.cbOpp} tonight). Most flops miss most hands, so many of those bets are made with nothing.`);
+      P.push(`${villain} bets the flop almost every time they raised before it (${r.st.cb} of ${r.st.cbOpp} ${r.span}). Most flops miss most hands, so many of those bets are made with nothing.`);
       rec = decent || draw || eq >= need ? 'continue' : 'fold';
       P.push(rec === 'continue' ? `So don't give up hands like yours (${decent ? 'a pair or better' : draw ? 'a real draw' : 'enough to beat their weak bets'}): call, or raise to turn the tables. Folding these hands is exactly what their constant betting counts on.` : `Even so, with almost nothing you can let this one go — the adjustment is to keep your pairs and draws, not to call with air.`);
       label = rec === 'continue' ? 'Constant flop-bettor: don\'t give up' : 'Constant flop-bettor, but you have nothing';
@@ -89,7 +89,7 @@ export function opponentLens(x) {
     const r = tracker.read(opener.name);
     if (r.n >= 12 && r.pfr >= .3) {
       kind = 'maniac';
-      P.push(`${opener.name} raises before the flop with ${r.st.pfr} of ${r.n} hands tonight — far more than the 15–20% a solid player does. Their raise means much less than usual.`);
+      P.push(`${opener.name} raises before the flop with ${r.st.pfr} of ${r.n} hands ${r.span} — far more than the 15–20% a solid player does. Their raise means much less than usual.`);
       rec = p >= .8 ? 'raise' : p >= .6 ? 'call' : 'fold';
       P.push(rec === 'fold' ? `Still, your hand (${top(p)}) isn't good enough: against a wild player, loosening up means playing more good-but-not-great hands, not junk. Fold this one and wait.` : rec === 'call' ? `Your hand (${top(p)}) is ahead of many of the hands they raise. Call and let them keep betting into you; don't try to bluff a player who doesn't fold.` : `Your hand (${top(p)}) is well ahead of the hands they raise. Re-raise: they'll often put more in with worse.`);
       label = rec === 'fold' ? 'Wild raiser, but this hand is still a fold' : 'Wild raiser: play more of your good hands';
@@ -99,16 +99,21 @@ export function opponentLens(x) {
   const actNorm = action === 'bet' ? 'raise' : action;
   const fits = rec === 'check' ? actNorm === 'check' || actNorm === 'raise' : rec === 'continue' ? actNorm === 'call' || actNorm === 'raise' : rec === 'raise' ? actNorm === 'raise' : rec === 'call' ? actNorm === 'call' || actNorm === 'raise' : actNorm === 'fold' || actNorm === 'check';
   const recTxt = rec === 'raise' && raisedPre === 0 ? 'raise' : ACT[rec] ?? rec;
+  { // someone who isn't playing like themselves: say so, since the counts above cover every game
+    const who = kind === 'threebettor' || kind === 'cbettor' ? villain : opener?.name ?? limperNames?.[0], r = who && tracker.read(who);
+    if (r?.shift) P.push(`Tonight ${who} has been much ${r.shift} than usual: ${r.now.vpip} of ${r.now.dealt} hands, against ${pct(r.old.vpip / r.old.dealt)} in earlier games. Give tonight more weight.`);
+  }
   P.push(fits ? `You ${did(action)}, which fits.` : `You ${did(action)}; against this player the better choice was to ${recTxt}.`);
   return { kind, label, text: P.filter(Boolean).join('\n\n'), rec, recTxt, fits, who: kind === 'threebettor' || kind === 'cbettor' ? villain : opener?.name ?? limperNames?.[0] };
 }
 
-/** the patterns at the table tonight worth adjusting to (for the review's "tonight" section and the recap) */
+/** the patterns at the table worth adjusting to (for the review's table section and the player profiles) */
 export function tablePatterns(tracker, present = null) {
   const out = [];
-  for (const [nm] of Object.entries(tracker.p)) {
+  for (const nm of new Set([...Object.keys(tracker.p), ...(present ?? [])])) {
     if (present && !present.includes(nm)) continue;
     const r = tracker.read(nm); if (r.n < 12) continue;
+    if (r.shift) out.push(`${nm} is playing much ${r.shift} than usual tonight: ${r.now.vpip} of ${r.now.dealt} hands, against ${pct(r.old.vpip / r.old.dealt)} in earlier games.`);
     if (r.steal != null && r.steal >= .5 && r.st.stealOpp >= 5) out.push(`${nm} raises ${r.st.steal} of ${r.st.stealOpp} times when it's folded to them in a late seat. From the blinds, re-raise your better hands${r.foldTo3b != null && r.foldTo3b >= .55 ? ' (they fold to re-raises often)' : ''} and defend the big blind more; don't loosen up elsewhere because of it.`);
     else if (r.pfr >= .3) out.push(`${nm} raises before the flop with ${pct(r.pfr)} of hands. Play a few more good hands against them, call them with weaker hands than usual, and don't bluff them.`);
     if (r.vpip < .17) out.push(`${nm} plays only ${pct(r.vpip)} of hands. Respect their raises, and raise when only they're left to fold.`);
@@ -118,4 +123,15 @@ export function tablePatterns(tracker, present = null) {
     else if (r.st.faced >= 6 && r.foldRate >= .6) out.push(`${nm} folds to bets ${pct(r.foldRate)} of the time. Bet when they check to you.`);
   }
   return out.slice(0, 4);
+}
+
+/** what you've seen of one player, for their profile: { n, facts, advice } */
+export function habitsOf(tracker, name) {
+  const r = tracker.read(name), st = r.st, facts = [];
+  if (r.n < 12) return { n: r.n, facts, advice: [] };
+  facts.push(['Plays', `${pct(r.vpip)} of hands${r.vpip > .45 ? ' (a lot)' : r.vpip < .18 ? ' (very few)' : ''}`]);
+  facts.push(['Raises before the flop', `${pct(r.pfr)} of hands`]);
+  if (st.faced >= 6) facts.push(['Folds to a bet', `${pct(r.foldRate)} of the time`]);
+  if (st.sdAfterBig.length >= 2) { const s = st.sdAfterBig.filter(c => c === 'strong' || c === 'nuts').length; facts.push(['Big bets', `strong ${s} of the ${st.sdAfterBig.length} times you saw the cards`]); }
+  return { n: r.n, facts, advice: tablePatterns(tracker, [name]) };
 }

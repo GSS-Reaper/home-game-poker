@@ -590,3 +590,4 @@ html { background: #0d0b0a; }
 #gl-tip.hidden { display: none; }
 .gl-list > summary { font-weight: 600; padding: 4px 0; } .gl-list p { font-size: 14px; line-height: 1.45; margin: 10px 0 0; } .gl-list b { display: block; }
 body.large .km p, body.large .km .co-ai p { font-size: 17px; } body.large #gl-tip p, body.large #gl-tip b { font-size: 16px; }
+.seen { margin: 14px 0 18px; padding-top: 12px; border-top: 1px solid #ffffff1f; } .seen .kv { margin: 8px 0; } .seen p { line-height: 1.45; margin: 8px 0 0; }

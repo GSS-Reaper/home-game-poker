@@ -1,17 +1,18 @@
 // The app: lobby, table, animations, your controls, logs and flags.
 import { Game, Sitting, CASH_STAKES, LADDER, money, chipsFmt, BLIND_LEVELS, HANDS_PER_LEVEL, BACKER, BANKROLL_MULT } from './game.js';
-import { openStore, settled } from './store.js';
+import { openStore, settled, dropHand } from './store.js';
 import { Log } from './log.js';
 import { portrait as humanPortrait, dealerPortrait } from './portrait.js';
 import { alienPortrait, ALIENS, FAR_TABLE } from './aliens.js';
 const portrait = (look, size, opts) => look?.alien ? alienPortrait(look, size) : humanPortrait(look, size, opts);
 import { venueById, applyVenue, VENUES } from './venues.js';
 import { RANKS, rank, suit, describeHand, whyWon } from '../engine/cards.js';
-import { sfx, unlockAudio, setSound } from './sound.js';
+import { sfx, unlockAudio, setSound, hush } from './sound.js';
 import { SessionTracker, pickMoments, storyHand, sessionStats, replaySteps } from './recap.js';
 import { attachHaptics, setHaptics } from './haptics.js';
 import { CoachTracker, reviewHand, tallyReview, sessionPatterns, cardTxt, isRoutine, describeShown } from './coach.js';
-import { tablePatterns } from './opponents.js';
+import { tablePatterns, habitsOf } from './opponents.js';
+import { foldIn } from './book.js';
 import { YouModel } from './coachmodel.js';
 import { makeCoachUI } from './coachui.js';
 import { glossify, bindGlossary } from './glossary.js';
@@ -23,7 +24,8 @@ const $ = id => document.getElementById(id);
 let saved = null;
 try { saved = await openStore(); }
 catch (e) { document.body.innerHTML = '<div style="padding:30vh 28px 0;text-align:center;font:17px/1.5 system-ui;color:#eee"><b>Your game is safe, but the phone couldn\'t open it just now.</b><p>Close the app completely, then open it again.</p></div>'; throw e; }
-const sleep = ms => new Promise(r => setTimeout(r, ms));
+let hurry = false;      // putting an open hand back on the table: no waiting, no sounds, no speech bubbles
+const sleep = ms => hurry ? Promise.resolve() : new Promise(r => setTimeout(r, ms));
 // freeze monitor: notices when the app stops ticking (or a step runs long) and notes what it was doing,
 // plus where your recent taps landed, so a "the app froze" flag shows exactly what happened
 const diag = {
@@ -44,6 +46,8 @@ function screenState() {
     view: [innerWidth, innerHeight, Math.round(scrollY), vv ? Math.round(vv.offsetTop) : null, vv ? Math.round(vv.height) : null],
   };
 }
+/** the phone may close the app any moment: write down how much of this hand you've seen */
+function noteOpenHand() { try { if (ui?.busy) sit?.noteHand(ui.shown); } catch { /* still starting up */ } }
 function checkpoint() { if (typeof log === 'undefined') return; log.checkpoint({ version: VERSION, phase: diag.phase, trouble: diag.stalls.slice(-8), taps: diag.recentTaps().slice(-15), screen: screenState(), log: ui?.logLines?.slice(-15).map(l => l.replace(/<[^>]+>/g, '')) }); }
 // 1) the app itself stops (nothing runs for a while)
 setInterval(() => { const now = performance.now(), gap = now - diag.lastTick; diag.lastTick = now; const away = diag.wasHidden; if (document.visibilityState === 'visible') diag.wasHidden = false;   // the phone was locked or in another app: a pause there isn't a freeze
@@ -67,11 +71,12 @@ document.addEventListener('pointerdown', e => {
   if (btn) { rec[3] = btn; diag.pending.push(rec); setTimeout(() => { const i = diag.pending.indexOf(rec); if (i < 0) return; diag.pending.splice(i, 1); const now = performance.now(); diag.dead = diag.dead.filter(d => now - d < 15000); diag.dead.push(now); if (diag.dead.length >= 3 && !diag.deadNoted) { diag.deadNoted = true; setTimeout(() => diag.deadNoted = false, 30000); diag.note('taps not registering', 0, diag.phase, { tapAt: [Math.round(e.clientX), Math.round(e.clientY)], button: btn.id || btn.textContent.trim().slice(0, 20), coveredBy: covered, top: (document.elementFromPoint(e.clientX, e.clientY)?.outerHTML || '').slice(0, 160) }); } }, 1200); }
 }, { capture: true, passive: true });
 document.addEventListener('click', e => { for (const p of diag.pending.slice()) if (p[3]?.contains(e.target)) { p[2] = true; diag.pending.splice(diag.pending.indexOf(p), 1); } }, { capture: true });
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') { diag.wasHidden = true; checkpoint(); } else diag.lastProgress = performance.now(); });
-window.addEventListener('pagehide', () => checkpoint());
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') { diag.wasHidden = true; checkpoint(); noteOpenHand(); } else diag.lastProgress = performance.now(); });
+window.addEventListener('pagehide', () => { checkpoint(); noteOpenHand(); });
 setInterval(() => { if (typeof sit !== 'undefined' && sit && ui?.busy) checkpoint(); }, 4000);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const VERSION = 'v2.32.0';
+const boot = Date.now(), STYLES_SINCE = Date.UTC(2026, 11, 19, 17);
+const VERSION = 'v2.33.0';
 const READ_LABEL = { bluffs_big: 'bluff with big bets', always_stabs: 'bet whenever checked to', folds_to_pressure: 'fold under pressure', calls_everything: 'call everything', raise_means_monster: 'only raise with monsters', big_means_strong: 'bet big when strong', snap_is_weak: 'act fast when weak', tight_player: 'only play premium hands' };
 
 const game = new Game(saved); saved = null;
@@ -320,6 +325,7 @@ function startSitting(mode, cfg) {
   const before = { bankroll: game.s.bankroll, tickets: { ...game.tickets } };
   try { sit = new Sitting(game, mode, cfg, log); }
   catch (e) {
+    if (cfg.resume && game.openHand()) { console.warn('open hand', e); dropHand(); return startSitting(mode, cfg); }      // the hand can't be put back: carry on from before it
     console.error(e); toast('Could not start: ' + e.message);
     log.flag('bug', 'could not start: ' + e.message, { stack: String(e.stack).slice(0, 800) }); sit = null;
     if (cfg.resume) game.settleAbandoned({ refund: true });      // chips go back to your bankroll; a tournament entry is refunded
@@ -327,7 +333,7 @@ function startSitting(mode, cfg) {
     renderLobby(); return;
   }
   sit.director.fmt = c => (mode === 'tourney' ? chipsFmt(c) : money(c));
-  ui = { coach: new CoachTracker().load(cfg.resume?.coach), session: new SessionTracker({ mode, label: mode === 'cash' ? cfg.label ?? '' : 'Level ' + (cfg.level ?? '') }), mode, potBase: 0, bets: {}, hands: [], logLines: [], handId: null, busy: false, leaveAfter: false, waiting: null, handOver: true, folded: new Set() };
+  ui = { coach: new CoachTracker(structuredClone(game.s.book ?? {})).load(cfg.resume?.coach), session: new SessionTracker({ mode, label: mode === 'cash' ? cfg.label ?? '' : 'Level ' + (cfg.level ?? '') }), mode, potBase: 0, bets: {}, hands: [], logLines: [], handId: null, busy: false, leaveAfter: false, waiting: null, handOver: true, folded: new Set() };
   sit.table.listeners.push(ev => ui.queue.push(ev));
   ui.queue = [];
   try { coachModel.startSession({ mode, sid: log.sid }); } catch (e) { console.warn('coach session', e); }
@@ -424,7 +430,7 @@ function setStatus(s, text, cls = '') {
   if (cls !== 'win' && text !== 'All-in') el._t = setTimeout(() => el.classList.add('fade'), 1800);
 }
 function bubble(s, text) {
-  const el = seatEl(s); if (!el) return;
+  const el = seatEl(s); if (!el || hurry) return;
   el.querySelector('.bubble')?.remove();
   const b = document.createElement('div'); b.className = 'bubble'; b.textContent = text; el.appendChild(b);
   setTimeout(() => b.remove(), 3200 + text.length * 35);
@@ -529,6 +535,7 @@ function setDealerButton(btnSeat) {
 // ======================================================================= the hand loop
 function nextHand() {
   if (ui.busy) return;
+  if (sit.open) { hideControls(); showBetween(false); return startHand(); }      // the hand you were in when the app closed
   if (ui.rabbitRun) {   // a rabbit hunt is still going: deal as soon as it's over (and someone has commented)
     if (!ui.dealQueued) { ui.dealQueued = true; updateDealBtn(); const p = ui.rabbitRun; p.finally(() => setTimeout(() => { if (ui.dealQueued && ui.rabbitRun == null) { ui.dealQueued = false; if (sit && !ui.busy) nextHand(); } }, 0)); }
     return;
@@ -559,7 +566,9 @@ function startHand() {
   if (sit.mode === 'tourney' && game.settings.risingBlinds && sit.blindLevel < BLIND_LEVELS.length - 1 && HANDS_PER_LEVEL - (sit.handsHere % HANDS_PER_LEVEL) === 1) toast('Last hand at these blinds — they go up next hand.');
   ui.handOver = false; ui.folded = new Set(); ui.fast = false; $('ffwd').classList.add('hidden');
   const T = sit.table; ui.undo = { stacks: T.stacks.slice(), dead: T.dead, deadFrom: { ...T.deadFrom } };
-  ui.gen = T.playHand();
+  const open = sit.open;
+  ui.shown = 0; ui.catchUp = open?.shown ?? 0; ui.yourTimes = (open?.acts ?? []).filter(a => a.s === 0 && a.k).map(a => a.ms ?? -1);
+  ui.gen = sit.beginHand();
   ui.busy = true;
   step(undefined);
 }
@@ -570,7 +579,9 @@ async function step(answer) {
   try { r = ui.gen.next(answer); }
   catch (e) { console.error(e); log.flag('bug', 'engine error: ' + e.message, { stack: String(e.stack).slice(0, 800) }); undoHand(); return; }
   diag.slow('players deciding', t0);
+  sit.noteHand(ui.shown);
   await drain();
+  if (!r.done) sit.noteHand(ui.shown);
   if (r.done) return handFinished(r.value);
   const q = r.value;
   if (q.type === 'decide') showControls(q.view);
@@ -579,14 +590,16 @@ async function step(answer) {
 
 /** a hand hit a bug partway through: everyone gets back the chips they started it with, and the game goes on */
 function undoHand() {
-  const T = sit.table; T.stacks = ui.undo.stacks.slice(); T.dead = ui.undo.dead; T.deadFrom = { ...ui.undo.deadFrom };
+  const T = sit.table; sit.dropHand(); T.stacks = ui.undo.stacks.slice(); T.dead = ui.undo.dead; T.deadFrom = { ...ui.undo.deadFrom };
   ui.queue.length = 0; ui.cur = null; ui.busy = false; ui.handOver = true; ui.runout = false; ui.fast = false; ui.rabbit = null; curView = null;
   for (let s = 0; s < T.n; s++) { setBet(s, 0); setStatus(s, ''); seatCards(s, null); seatEl(s)?.classList.remove('acting', 'thinking', 'folded'); }
   $('you-cards').innerHTML = ''; $('board').innerHTML = ''; $('pot-amt').textContent = fmt(0); $('ffwd').classList.add('hidden');
   updateStacks(T.stacks); toast('Something went wrong in that hand, so it was cancelled and everyone got their chips back. It was logged.'); showBetween(true);
 }
 async function drain() {
-  while (ui.queue.length) { const ev = ui.queue.shift(); try { await animate(ev); } catch (e) { console.error('anim', e); } }
+  const set = v => { if (v !== hurry) { hurry = v; hush(v); ui.fast = v; } };
+  while (ui.queue.length) { const ev = ui.queue.shift(); set(ui.shown++ < ui.catchUp); try { await animate(ev); } catch (e) { console.error('anim', e); } }
+  set(false);
 }
 
 async function animate(ev) {
@@ -628,6 +641,7 @@ async function animate(ev) {
       break;
     case 'action': {
       const s = ev.seat;
+      if (s === 0 && ui.yourTimes.length) { (ui.cur.think ??= []).push(ui.yourTimes.shift()); if (log.hand) log.hand.reopened = true; }      // you did this before the app closed
       if (s !== 0) {
         seatEl(s).classList.add('acting', 'thinking');
         const think = Math.min(6, ev.think ?? 1) * 1000 * .75 * game.settings.speed;
@@ -969,7 +983,7 @@ function act(kind, to = 0) {
   const ms = v.preset ? -1 : Math.round(performance.now() - decideStart);
   if (ui.cur) (ui.cur.think ??= []).push(ms);
   log.human({ hand: v.hand, street: v.street, kind, to, toCall: v.toCall, pot: v.pot, ms });
-  step({ kind, to, think: (performance.now() - decideStart) / 1000 });
+  step({ kind, to, think: (performance.now() - decideStart) / 1000, ms });
 }
 
 // bet panel: presets place the bet immediately; slider steps scale with the pot; typed amounts allowed
@@ -1118,7 +1132,7 @@ function showReview(hand, r) {
     ${keyCard || (r.summary.line ? `<p class="co-why" style="margin-left:0">${esc(r.summary.line)}</p>` : '')}
     ${outcome ? `<p class="co-outcome">${esc(outcome)}</p>` : ''}${xtra.top}
     ${M && steps.length ? `<details class="co-all"${coachModel.d.prefs.detail === 'full' ? ' open' : ''}><summary>${steps.length === 1 ? 'Full breakdown' : `Every decision in this hand (${steps.length})`}</summary><div class="co-list">${steps.map(stepHTML).join('')}</div></details>` : ''}
-    ${pats.length ? `<div class="co-night" data-gl-scope><div class="eyebrow">Tonight so far</div>${pats.map(x => `<p>${esc(x)}</p>`).join('')}</div>` : ''}
+    ${pats.length ? `<div class="co-night" data-gl-scope><div class="eyebrow">The table so far</div>${pats.map(x => `<p>${esc(x)}</p>`).join('')}</div>` : ''}
     <button class="btn primary wide" data-act="close" style="margin-top:12px">Got it</button>${coachModel.d.focus ? '' : coachModel.focusCandidates().length ? '<button class="btn ghost wide" data-act="pick">Pick something to work on</button>' : ''}`, { pick: () => coachUI.pickFocus() });
   glossify($('modal-card')); $('modal-card').scrollTop = 0;
   if (!game.s.glossHinted && document.querySelector('#modal-card .gl')) { game.s.glossHinted = true; game.save(); toast('Tap any dotted word to see what it means'); }
@@ -1242,6 +1256,13 @@ function openPlayer(seat) {
   const ap = sit.aps[seat - 1]; if (!ap) return;
   showProfile(ap, sit.table.stacks[seat]);
 }
+/** what the coach has seen of this player over all your games (only things you could have noticed yourself) */
+function seenHTML(nm) {
+  if (!game.settings.coach) return '';
+  const h = habitsOf(sit ? ui.coach : new CoachTracker(game.s.book), nm);
+  if (!h.facts.length) return `<div class="seen"><div class="eyebrow">What the coach has seen</div><p class="hint small">${h.n ? `Only ${h.n} hand${h.n === 1 ? '' : 's'} together so far. It takes 12 to say anything useful.` : 'No hands together yet.'}</p></div>`;
+  return `<div class="seen" data-gl-scope><div class="eyebrow">What the coach has seen · ${h.n} hands</div><dl class="kv">${h.facts.map(([a, b]) => `<dt>${esc(a)}</dt><dd>${esc(b)}</dd>`).join('')}</dl>${h.advice.map(a => `<p class="small">${esc(a)}</p>`).join('')}</div>`;
+}
 function showProfile(ap, stack) {
   const S = game.settings;
   const p = ap.profile();
@@ -1253,8 +1274,9 @@ function showProfile(ap, stack) {
     ${S.testing ? `<p class="hint small" style="margin-top:12px">${esc(p.blurb)}</p>` : ''}
     <dl class="kv">${stack != null ? `<dt>Stack</dt><dd>${fmt(stack)}</dd>` : ''}<dt>Mood</dt><dd>${esc(p.mood)}</dd>
       <dt>Games with you</dt><dd>${rel ? rel.sessions + (rel.sessions === 1 ? ' before this one' : ' before this one') : 'First time'}</dd></dl>
+    ${seenHTML(ap.name)}
     ${S.testing ? `<button class="btn" id="btn-think" style="width:100%">What does ${esc(ap.name)} think of me?</button><div id="opinion"></div>` : ''}`;
-  openSheet('sheet-player');
+  openSheet('sheet-player'); glossify(el);
   const b = $('btn-think');
   if (b) b.onclick = () => {
     const o = ap.opinionOf(S.humanName);
@@ -1305,13 +1327,31 @@ if (game.s.current) {
   if (snap && snap.names?.length === 5 && cur.mode === 'tourney' && snap.stacks[0] <= 0) artReady.then(() => resumeSitting(snap));   // you were already out: show the result
   else if (snap && snap.names?.length === 5) {
     const what = cur.mode === 'cash' ? `your ${esc(CASH_STAKES.find(x => x.id === snap.stakeId)?.label ?? '')} cash game (stack ${money(snap.stacks[0])})` : `${snap.level === 'far' ? 'your game at The Far Table' : `your level ${snap.level} tournament`} (${chipsFmt(snap.stacks[0])} chips)`;
-    modal(`<h2>Welcome back</h2><p>You were in the middle of ${what}. Pick up where you left off?</p>
+    const mid = !!game.openHand();
+    modal(`<h2>Welcome back</h2><p>You were in the middle of ${mid ? 'a hand in ' : ''}${what}. Pick up where you left off?${mid ? ' You\'ll have the same cards. If you leave instead, the hand is finished without you: you check, or fold to a bet.' : ''}</p>
       <button class="btn primary" data-act="resume">Resume</button><button class="btn" data-act="leave">${cur.mode === 'cash' ? 'Cash out' : 'Leave (forfeit)'}</button>`, {
       resume: () => artReady.then(() => resumeSitting(snap)),
       leave: settle,
     });
   } else { settle(); toast('Your last game was interrupted; your chips went back into your bankroll.'); }
 }
+// v2.33: the coach keeps a book on everyone. Start it off from the hands already in this phone's logs, back to when
+// today's playing styles arrived (v2.30). A game still open is counted when it ends.
+if (!game.s.bookFrom) setTimeout(async () => {
+  try {
+    const until = game.s.current?.startedAt ?? boot, tr = new CoachTracker();
+    for (const h of await log.all()) {
+      if (h.kind !== 'hand' || h.at < STYLES_SINCE || h.at >= until) continue;
+      const st = h.events?.find(e => e.type === 'hand_start'); if (!st?.names) continue;
+      const shown = {}; for (const e of h.events) if (e.cards && ['showdown', 'reveal', 'show'].includes(e.type)) shown[e.seat] = { cards: e.cards };
+      try { tr.add({ id: h.id, names: st.names, events: h.events, start: st.stacks, board: h.board ?? [], shown }); } catch { /* an odd old entry */ }
+    }
+    if (game.s.bookFrom) return;
+    game.s.bookFrom = Date.now();
+    const known = new Set(game.s.roster.map(r => r.char.name)), p = Object.fromEntries(Object.entries(tr.p).filter(([n]) => known.has(n)));
+    foldIn(game.s.book ??= {}, p); game.save();
+  } catch (e) { console.warn('book', e); }
+}, 1200);
 window.addEventListener('error', e => { try { log.flag('bug', 'uncaught: ' + e.message, { src: e.filename, line: e.lineno }); } catch { } });
 window.addEventListener('unhandledrejection', e => { try { log.flag('bug', 'uncaught (async): ' + (e.reason?.message ?? e.reason), { stack: String(e.reason?.stack ?? '').slice(0, 800) }); } catch { } });
 // updates: a new version downloads in the background; it switches over as soon as you're not mid-game

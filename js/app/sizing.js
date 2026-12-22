@@ -20,8 +20,8 @@ export function postflopSizing(x) {
   const raise = action === 'raise' && facingTo > 0;
   const intent = strong ? 'value' : decent ? 'thin' : (draws && !river) ? 'semi' : 'bluff';
   const who = main?.name ?? (opps.length === 1 ? opps[0].name : null);
-  const callsTxt = calls && mr ? `${who} calls a lot (played ${mr.st.vpip} of ${mr.n} hands tonight), so they'll pay a bigger bet with worse hands` : null;
-  const foldsTxt = folds && mr ? `${who} folds to bets ${pctTxt(mr.foldRate)} of the time tonight, so a big bet mostly scares off the hands you beat` : null;
+  const callsTxt = calls && mr ? `${who} calls a lot (played ${mr.st.vpip} of ${mr.n} hands), so they'll pay a bigger bet with worse hands` : null;
+  const foldsTxt = folds && mr ? `${who} folds to bets ${pctTxt(mr.foldRate)} of the time, so a big bet mostly scares off the hands you beat` : null;
   const paras = [];
   const reasons = [];
   let lo, hi, frac, unit, sizeDesc;
@@ -69,7 +69,7 @@ export function postflopSizing(x) {
   }[intent]);
   if (intent === 'bluff' || intent === 'semi') {
     const need = unit === 'x' ? null : frac / (1 + frac);
-    if (need != null) paras.push(`A bet of ${pctTxt(frac)} of the pot needs them to fold ${pctTxt(need)} of the time just to break even.${foldReq != null ? ` ${opps.length > 1 ? 'Everyone folding' : `${who} folding to a bet`} has happened about ${pctTxt(foldReq)} of the time tonight.` : ''} Smaller bets need fewer folds; bigger ones need more.`);
+    if (need != null) paras.push(`A bet of ${pctTxt(frac)} of the pot needs them to fold ${pctTxt(need)} of the time just to break even.${foldReq != null ? ` ${opps.length > 1 ? 'Everyone folding' : `${who} folding to a bet`} has happened about ${pctTxt(foldReq)} of the time so far.` : ''} Smaller bets need fewer folds; bigger ones need more.`);
   }
   paras.push(`For this spot, aim for ${target}, because ${reasons.filter(Boolean).join('; and ')}.`);
 

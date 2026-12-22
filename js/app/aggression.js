@@ -34,7 +34,7 @@ export function pressureLens(x) {
     betDesc = 'a raise to about 2.5 big blinds'; passDesc = action === 'fold' ? 'folding' : 'just calling';
     if (behind.length <= 2) pros.push(`only ${behind.length === 1 ? 'one player was' : 'the two blinds were'} left to act`);
     const tight = behind.filter(b => b.vpip < .3), loose = behind.filter(b => b.vpip > .45);
-    if (tight.length) pros.push(`${list(tight.map(b => b.name))} ${tight.length > 1 ? 'play' : 'plays'} few hands (${tight.map(b => pctTxt(b.vpip)).join(', ')} tonight), so they fold more than most`);
+    if (tight.length) pros.push(`${list(tight.map(b => b.name))} ${tight.length > 1 ? 'play' : 'plays'} few hands (${tight.map(b => pctTxt(b.vpip)).join(', ')}), so they fold more than most`);
     if (loose.length) cons.push(`${list(loose.map(b => b.name))} ${loose.length > 1 ? 'play' : 'plays'} lots of hands (${loose.map(b => pctTxt(b.vpip)).join(', ')}) and will often call or raise you back`);
     if (hu) pros.push('with two players left, you\'d act last on every street after the flop');
     else if (late) pros.push('you were in a late seat, so if called you\'d act last after the flop');
@@ -48,7 +48,7 @@ export function pressureLens(x) {
     if (facing) { base *= .85; cons.push(`${opps.length === 1 ? opps[0] : 'someone'} already bet, which shows some interest — players fold much less to a raise after betting themselves`); }
     fe = clamp(base, .02, .88);
     const sf = opps.length === 1 ? seenFold?.[0] : null;
-    if (opps.length === 1) { if (sf && (sf.rate >= .5 || sf.rate <= .3)) (sf.rate >= .5 ? pros : cons).push(`${opps[0]} has folded to ${sf.k} of ${sf.n} bets tonight`); else if (foldRates[0] >= .5 || foldRates[0] <= .3) (foldRates[0] >= .5 ? pros : cons).push(`judging by how ${opps[0]} played the hand, they ${foldRates[0] >= .5 ? 'probably had little' : 'probably had something worth calling with'}`); }
+    if (opps.length === 1) { if (sf && (sf.rate >= .5 || sf.rate <= .3)) (sf.rate >= .5 ? pros : cons).push(`${opps[0]} has folded to ${sf.k} of ${sf.n} bets ${sf.span ?? 'tonight'}`); else if (foldRates[0] >= .5 || foldRates[0] <= .3) (foldRates[0] >= .5 ? pros : cons).push(`judging by how ${opps[0]} played the hand, they ${foldRates[0] >= .5 ? 'probably had little' : 'probably had something worth calling with'}`); }
     else cons.push(`there were ${opps.length} players still in — a bet only works if every one of them folds, which is much rarer`);
     if (lastToAct) pros.push('you were last to act, so you\'d see what they did before every decision'); else cons.push('you had to act first, which makes it harder to follow through in later rounds');
     if (outs >= 8 && street !== 'river') pros.push(`you had ${outs} cards to improve, so even when called you can still win`);

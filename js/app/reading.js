@@ -1,7 +1,7 @@
 // Reading opponents street by street. For each player still in, the coach keeps a weight on every hand they could hold
 // and updates it after everything they do: who raised, who only called, who checked, how big they bet.
 // How likely each kind of hand is to bet, check, call or raise comes from js/app/readtable.js, measured by playing the
-// regulars against each other (js/sim/readcal.js), then adjusted for how this player has behaved tonight.
+// regulars against each other (js/sim/readcal.js), then adjusted for how this player has behaved so far.
 // It never looks at cards you couldn't see.
 import { evaluate, category, rank, suit } from '../engine/cards.js';
 import { preflopPct, handClass } from '../ap/perception.js';
@@ -33,9 +33,9 @@ function classesFor(board) {
   return arr;
 }
 
-/** how this player differs from the average regular, from tonight's hands (pulled toward average while there are few) */
+/** how this player differs from the average regular, from the hands you've seen them play (pulled toward average while there are few) */
 function lean(read) {
-  const st = read?.st, n = read?.n ?? 0;
+  const st = read?.w, n = st?.dealt ?? 0;
   const v = ((st?.vpip ?? 0) + AVG.vpip * 10) / (n + 10), r = ((st?.pfr ?? 0) + AVG.pfr * 14) / (n + 14);
   const fold = ((st?.foldedToBet ?? 0) + AVG.fold * 8) / ((st?.faced ?? 0) + 8);
   const shown = read?.shownBig ?? [], bl = shown.filter(c => c === 'air' || c === 'draw').length;
