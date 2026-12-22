@@ -611,3 +611,10 @@ body.large .purse-btn { font-size: 14px; } body.large .pu-level p, body.large #s
 .wel-label { display: block; text-align: left; font-size: 14px; font-weight: 600; margin: 4px 0 6px; }
 #wel-name { width: 100%; }
 .modal-card .wel-err { margin: 6px 0 0; min-height: 0; text-align: left; color: #f0a08a; }
+#wel-install { border-top: 1px solid var(--line); margin-top: 18px; padding-top: 14px; text-align: left; }
+#wel-install h3 { margin: 0 0 6px; font-size: 17px; }
+#wel-install p { margin: 0 0 10px; font-size: 15px; }
+#wel-install p:last-child { margin-bottom: 0; font-size: 13px; }
+#wel-install .btn { margin: 2px 0 10px; }
+.modal-card .ins-or, #install-card .ins-or { margin: 10px 0 6px; }
+#install-card .steps { font-size: 15px; margin: 10px 0; }

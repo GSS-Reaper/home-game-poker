@@ -77,7 +77,7 @@ window.addEventListener('pagehide', () => { checkpoint(); noteOpenHand(); });
 setInterval(() => { if (typeof sit !== 'undefined' && sit && ui?.busy) checkpoint(); }, 4000);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const boot = Date.now(), STYLES_SINCE = Date.UTC(2026, 11, 19, 17);
-const VERSION = 'v2.36.0';
+const VERSION = 'v2.37.0';
 const APP_URL = 'https://gss-reaper.github.io/home-game-poker/';
 const READ_LABEL = { bluffs_big: 'bluff with big bets', always_stabs: 'bet whenever checked to', folds_to_pressure: 'fold under pressure', calls_everything: 'call everything', raise_means_monster: 'only raise with a very strong hand', big_means_strong: 'bet big when strong', snap_is_weak: 'act fast when weak', tight_player: 'only play the best hands' };
 
@@ -269,7 +269,7 @@ function bindLobby() {
     });
   };
   $('btn-share').onclick = async () => {
-    const text = 'Come play Home Game Poker with me. On an iPhone, open this in Safari and it will show you how to add it to your Home Screen.';
+    const text = 'Come play Home Game Poker with me. Open this on your phone and it will show you how to add it to your Home Screen. (On an iPhone, use Safari.)';
     try {
       if (navigator.share) await navigator.share({ title: 'Home Game Poker', text, url: APP_URL });
       else { await navigator.clipboard.writeText(APP_URL); toast('Link copied. Paste it into a message.'); }
@@ -1354,25 +1354,65 @@ let toastTimer;
 function toast(text) { const t = $('toast'); t.textContent = text; t.classList.toggle('at-table', !$('table-screen').classList.contains('hidden')); t.classList.remove('hidden'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.add('hidden'), 2600); }
 
 // ======================================================================= first time here
+/** What they're playing on, and how to keep the game as an app there. `app` = already opened from the Home Screen. */
+const DEVICE = (() => {
+  const ua = navigator.userAgent, ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1), android = !ios && /Android/.test(ua);
+  return { ios, android, samsung: android && /SamsungBrowser/.test(ua), firefox: android && /Firefox/.test(ua),
+    inside: ios ? !/Safari\//.test(ua) : android && /; wv\)|FBAN|FBAV|Instagram/.test(ua),      // a page opened inside another app, with its own separate save
+    app: !!navigator.standalone || matchMedia('(display-mode: standalone)').matches };
+})();
+function installSteps() {
+  const D = DEVICE, end = '<li>Open <b>Home Game</b> from your Home screen.</li>', li = (...x) => `<ol class="steps">${x.join('')}</ol>`;
+  if (D.ios) return li(D.inside ? '<li>Open this page in <b>Safari</b>.</li>' : '', '<li>Tap the <b>Share</b> button. If you don\'t see it, tap <b>•••</b> first.</li>',
+    '<li>Scroll down and tap <b>Add to Home Screen</b>, then <b>Add</b>.</li>', '<li>Open <b>Home Game</b> from your Home Screen.</li>');
+  if (D.samsung) return li('<li>Tap the menu button (<b>≡</b>) at the bottom right.</li>', '<li>Tap <b>Add page to</b>, then <b>Home screen</b>.</li>', '<li>Tap <b>Add</b> or <b>Install</b> to confirm.</li>', end);
+  return li(D.inside ? '<li>Open this page in <b>Chrome</b>.</li>' : '', `<li>Tap your browser's menu button (<b>⋮</b>${D.firefox ? '' : ', at the top right in Chrome'}).</li>`,
+    '<li>Tap <b>Add to Home screen</b>. Some phones say <b>Install app</b>.</li>', '<li>Tap <b>Install</b> to confirm.</li>', end);
+}
+/** Chrome's own one-tap install, when it offers one. The written steps stay as the way in when it doesn't. */
+async function askInstall() {
+  const e = window.hgpInstall; if (!e) return;
+  window.hgpInstall = null;      // Chrome allows each offer to be used once
+  try { await e.prompt(); await e.userChoice; } catch { /* the steps are still there */ }
+  dispatchEvent(new Event('hgp-install'));
+}
+let installed = false;
+function renderInstall() {
+  const D = DEVICE, one = !!window.hgpInstall, card = $('install-card'), wel = $('wel-install');
+  const btn = '<button class="btn" data-install>Install</button>', or = '<p class="hint small ins-or">Or do it yourself:</p>';
+  const show = !D.app && !window.claude && (installed || D.ios || D.android || one);
+  card.classList.toggle('hidden', !show);
+  if (show) card.innerHTML = installed ? `<div class="row"><strong>Installed</strong></div><p class="hint small">Open <b>Home Game</b> from your ${D.android ? 'Home screen or your ' : ''}list of apps. Your game is already in there.</p>`
+    : `<div class="row"><strong>${D.ios ? 'Add to your Home Screen' : D.android ? 'Add to your Home screen' : 'Install on this computer'}</strong></div>
+      <p class="hint small">It opens like any other app, full screen, even with no internet.${D.ios || D.inside ? '' : ' Your game comes with you.'}</p>${one ? btn : ''}${D.ios || D.android ? (one ? or : '') + installSteps() : ''}
+      ${D.ios || D.inside ? '<p class="hint small"><b>The app starts a new game.</b> To bring this one along, tap <b>Save a backup</b> further down this page first. Then open the app, go to Settings and tap <b>Restore</b>.</p>' : ''}`;
+  if (wel) wel.innerHTML = installed ? '<h3>Installed</h3><p>You\'ll find <b>Home Game</b> on your Home screen or in your list of apps. You can start here or there. It\'s the same game.</p>'
+    : `<h3>Keep it on your phone</h3><p>Add the game to your Home screen and it opens like any other app, full screen, even with no internet. You can do it now or after you've played. Your game comes with you either way.</p>
+      ${one ? btn + or : ''}${installSteps()}<p class="small">These steps are also in Settings.</p>`;
+}
+addEventListener('hgp-install', renderInstall);
+addEventListener('appinstalled', () => { installed = true; window.hgpInstall = null; renderInstall(); });
+document.addEventListener('click', e => { if (e.target.closest?.('[data-install]')) askInstall(); });
+
 /** A new player: what this is, and a name. On an iPhone in the browser, first how to install it, because the Home Screen
- *  app keeps its own separate save (a game started in Safari would be left behind). Shown until they start. */
+ *  app keeps its own separate save (a game started in Safari would be left behind). The same goes for a page opened inside
+ *  another app. On Android the save is shared with the browser, so they can install whenever they like. Shown until they start. */
 function welcome(here = false) {
-  const ua = navigator.userAgent, ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
-  const app = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
-  const intro = `<div class="eyebrow">Welcome</div><h2>Home Game Poker</h2>`;
-  if (ios && !app && !here) {
+  const D = DEVICE, intro = `<div class="eyebrow">Welcome</div><h2>Home Game Poker</h2>`;
+  if ((D.ios || D.inside) && !D.app && !here) {
     modal(`${intro}<p>Put it on your Home Screen first. It takes a few seconds, and then it works like any other app, even with no internet.</p>
-      <ol class="steps">${/Safari\//.test(ua) ? '' : '<li>Open this page in <b>Safari</b>.</li>'}<li>Tap the <b>Share</b> button. If you don't see it, tap <b>•••</b> first.</li>
-        <li>Scroll down and tap <b>Add to Home Screen</b>, then <b>Add</b>.</li><li>Open <b>Home Game</b> from your Home Screen.</li></ol>
-      <p class="small">Do this before you play. A game started here won't move over to the app.</p>
+      ${installSteps()}
+      <p class="small">Do this before you play, because the app starts a new game.</p>
       <button class="btn" data-act="here">Play here instead</button>`, { here: () => welcome(true) });
     return;
   }
-  modal(`${intro}<p>The other players have moods, bad habits and long memories. They notice how you play and adjust to it. It's all play money.</p>
+  modal(`${intro}<p>Poker against players with moods, bad habits and long memories. They notice how you play and adjust to it.</p>
+    <p>You start at the kitchen table with $100 in play money. Do well and you'll move up to bigger games. After a hand, tap <b>Coach</b> to see what you got right and wrong.</p>
     <label class="wel-label" for="wel-name">What should they call you?</label><input type="text" id="wel-name" maxlength="14" autocomplete="off" autocapitalize="words" placeholder="Your name">
     <p class="small wel-err" id="wel-err"></p>
     <button class="btn primary" id="wel-go">Start playing</button>
-    ${/Android/.test(ua) && !app ? '<p class="small" style="margin:14px 0 0">To keep it as an app, open your browser\'s menu and tap <b>Add to Home screen</b>.</p>' : ''}`, { done: () => {} });
+    ${D.android && !D.app && !D.inside ? '<div id="wel-install"></div>' : ''}`, { done: () => {} });
+  renderInstall();
   const inp = $('wel-name');
   const go = () => {
     const v = inp.value.trim().slice(0, 14);
@@ -1396,7 +1436,7 @@ function renderCoachBadge() { const n = coachModel.readySpots().length; const t 
 coachUI = buildCoachUI();
 
 // ======================================================================= boot
-bindGlossary(); bindLobby(); bindControls(); renderLobby(); renderCoachBadge(); artReady.then(() => { if (!sit) renderLobby(); });
+bindGlossary(); bindLobby(); bindControls(); renderLobby(); renderCoachBadge(); renderInstall(); artReady.then(() => { if (!sit) renderLobby(); });
 setSound(game.settings.sound !== false); setHaptics(game.settings.haptics === true);
 for (const evn of ['touchstart', 'pointerdown']) document.addEventListener(evn, unlockAudio, { once: true, passive: true });
 if (game.s.current) {

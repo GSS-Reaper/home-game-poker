@@ -2,6 +2,8 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<script>/* Chrome offers its Install button early, before the game has loaded: keep it for the welcome screen and Settings */
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); window.hgpInstall = e; dispatchEvent(new Event('hgp-install')); });</script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -67,6 +69,7 @@
       <div id="coach-body"></div>
     </div>
     <div class="tab-body hidden" id="tab-settings">
+      <div class="card hidden" id="install-card"></div>
       <div class="setting">
         <label for="set-difficulty">Cash-game opponents</label>
         <input type="range" id="set-difficulty" min="0" max="1" step="0.05">
