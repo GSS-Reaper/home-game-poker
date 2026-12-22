@@ -198,14 +198,16 @@ export class Game {
   get tickets() { return (this.s.tickets ??= {}); }
   hasTicket(level) { return (this.tickets[level] ?? 0) > 0; }
   get backer() { return (this.s.backer ??= { owed: 0, stakes: 0, lent: 0, repaid: 0 }); }
-  /** Sal will stake you back up to one level below your best tournament level (never below level 1) */
+  /** Sal will stake you back into your top level if you've paid your own way in there before and owe him nothing;
+   *  otherwise back up to one level below it (never below level 1) */
   backerOffer() {
     if (this.s.current) return null;
-    const lvl = Math.max(1, this.s.ladder.unlocked - 1);
+    const un = this.s.ladder.unlocked, top = !this.backer.owed && this.s.ladder.history.some(h => h.level === un && !h.free);
+    const lvl = top ? un : Math.max(1, un - 1);
     const need = this.needFor(LADDER[lvl - 1].buyIn);
     if (this.s.bankroll >= need) return null;
     const amount = Math.ceil((need - this.s.bankroll) / 1000) * 1000;
-    return { level: lvl, amount, owe: Math.round(amount * BACKER.payback), stakes: this.backer.stakes };
+    return { level: lvl, top, amount, owe: Math.round(amount * BACKER.payback), stakes: this.backer.stakes };
   }
   takeStake() {
     const o = this.backerOffer(); if (!o) return null;
@@ -229,7 +231,7 @@ export class Game {
     s.career.tourneys++; if (prize) s.career.cashes++; if (place === 1) s.career.wins++;
     s.career.net += prize - paid;
     if (place <= 2 && s.ladder.unlocked === L) s.ladder.unlocked = Math.min(LADDER.length, L + 1);
-    s.ladder.history.push({ level: L, place, prize, at: Date.now() });
+    s.ladder.history.push({ level: L, place, prize, at: Date.now(), ...(paid || level.far ? {} : { free: true }) });
     const result = { place, prize, net: prize - paid, unlocked: s.ladder.unlocked, free: !paid };
     if (!level.far) {
       // win streak: two 1st places in a row at the same level earn a free seat one level up (any other finish resets it)

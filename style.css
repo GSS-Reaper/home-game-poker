@@ -149,6 +149,8 @@ input[type=text], textarea { width: 100%; background: var(--panel2); border: 1px
 .seat .name { font-size: 12px; font-weight: 650; color: #f6efe2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 84px; text-shadow: 0 1px 3px #000; }
 .seat .stack { font-size: 11.5px; color: #f1c96b; font-variant-numeric: tabular-nums; font-weight: 600; text-shadow: 0 1px 3px #000; }
 .seat .type { font-size: 9.5px; color: #c7cdd6; opacity: .75; white-space: nowrap; text-shadow: 0 1px 2px #000; }
+/* players at the sides: a long title takes two lines rather than run off the screen */
+.seat.edge-left .plate, .seat.edge-right .plate { width: 82px; } .seat.edge-left .type, .seat.edge-right .type { white-space: normal; text-wrap: balance; }
 .seat .status { position: absolute; top: -9px; font-size: 10.5px; font-weight: 700; padding: 2px 8px; border-radius: 8px; background: #000c; color: #fff; white-space: nowrap; z-index: 3; transition: opacity .4s; }
 .seat .status.raise { background: #b5481f; } .seat .status.call { background: #285f98; } .seat .status.fold { display: none; } .seat .status.win { background: #1c1710ee; color: #f1d48a; box-shadow: 0 0 0 1px #c9a45c99; }
 .seat .status.fade { opacity: 0; }

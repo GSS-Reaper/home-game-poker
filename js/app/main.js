@@ -77,7 +77,7 @@ window.addEventListener('pagehide', () => { checkpoint(); noteOpenHand(); });
 setInterval(() => { if (typeof sit !== 'undefined' && sit && ui?.busy) checkpoint(); }, 4000);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const boot = Date.now(), STYLES_SINCE = Date.UTC(2026, 11, 19, 17);
-const VERSION = 'v2.34.0';
+const VERSION = 'v2.35.0';
 const READ_LABEL = { bluffs_big: 'bluff with big bets', always_stabs: 'bet whenever checked to', folds_to_pressure: 'fold under pressure', calls_everything: 'call everything', raise_means_monster: 'only raise with monsters', big_means_strong: 'bet big when strong', snap_is_weak: 'act fast when weak', tight_player: 'only play premium hands' };
 
 const game = new Game(saved); saved = null;
@@ -137,7 +137,7 @@ function renderLobby() {
         <div class="sub">Buy-in ${money(L.buyIn)} · 1st ${money(L.prizes[0])} · 2nd ${money(L.prizes[1])}</div>
         <div class="sub"><span class="dots">${dots}</span> ${skillName(L.skill)}${best < 9 ? ` · best finish: ${ordinal(best)}` : ''}</div>
         ${game.s.ladder.streak?.level === L.level && L.level < LADDER.length ? `<div class="sub">🔥 Won the last one: win again for a free seat at level ${L.level + 1}</div>` : ''}
-        ${ticket ? `<div class="sub">🎟 You've won a free seat here</div>` : open && !ok ? `<div class="sub warn">Needs a ${money(game.needFor(L.buyIn))} bankroll to enter${L.level > 1 ? `, or win level ${L.level - 1} twice in a row` : ''}</div>` : ''}</div>
+        ${ticket ? `<div class="sub">🎟 You've won a free seat here</div>` : open && !ok ? `<div class="sub warn">Needs a ${money(game.needFor(L.buyIn))} bankroll to enter${L.level > 1 ? `, or win level ${L.level - 1} twice in a row` : ''}${L.level === un && L.level > 1 && game.backer.owed && game.s.ladder.history.some(h => h.level === un && !h.free) ? `. ${BACKER.name} will stake you here again once you've paid him off` : ''}</div>` : ''}</div>
       <div class="right">${!open || !ok ? '<span class="badge">🔒</span>' : `<span class="badge">${ticket ? 'Free seat ›' : 'Play ›'}</span>`}</div></button>`;
   }).join('');
   if (game.s.secret?.aliens) {
@@ -219,7 +219,7 @@ function renderBacker() {
     : o.stakes === 1 ? [`Again? Alright. One more time.`, `You burned through my money already? Fine.`]
     : [`This is getting to be a habit.`, `Last time I'm saying yes. Probably.`, `You know you still owe me, right?`];
   $('backer-say').textContent = `“${lines[o.stakes % lines.length]}”`;
-  $('backer-terms').innerHTML = `${BACKER.name} gives you <b>${money(o.amount)}</b>: enough to play level ${o.level} again. You pay back <b>${money(o.owe)}</b> out of half your future winnings.`;
+  $('backer-terms').innerHTML = `${BACKER.name} gives you <b>${money(o.amount)}</b>: enough to play level ${o.level} again.${o.top && o.level > 1 ? ` He'll only do this at your top level while you owe him nothing.` : ''} You pay back <b>${money(o.owe)}</b> out of half your future winnings.`;
 }
 const ordinal = n => n + (['th', 'st', 'nd', 'rd'][(n % 100 - 20) % 10] || ['th', 'st', 'nd', 'rd'][n % 100] || 'th');
 
@@ -507,7 +507,7 @@ function seatCards(s, cards, show) {
 const STACK_COLS = ['#b3262a', '#23804a', '#1c1c1c', '#1f5fa8'];
 // each player's stack sits on the felt in front of them (bets go further in, toward the pot)
 // pixel offsets from each player's seat, so the stack stays clear of their name, their cards and the board on any phone
-const STACK_OFF = [[-47, -16], [62, 70], [0, 94], [52, -5], [-52, -5], [-5, 74]];
+const STACK_OFF = [[-47, -16], [62, 70], [0, 94], [52, -5], [-52, -5], [-5, 90]];
 function stackChips(s, v) {
   const host = $('seats'); if (!host || !STACK_OFF[s]) return;
   let el = $('stackchips-' + s);
@@ -1246,7 +1246,7 @@ function finishTourney() {
     ${rc ? '<button class="btn primary" data-act="recap">How the night went</button><button class="btn" data-act="ok">OK</button>' : '<button class="btn primary" data-act="ok">OK</button>'}`, { recap: () => showRecap(game.s.lastRecap) });
 }
 function backToLobby() {
-  sit = null;
+  sit = null; backerDismissed = false;   // "Not now" only lasts until the next game ends
   setTimeout(maybeReload, 300);
   $('table-screen').classList.add('hidden'); $('lobby').classList.remove('hidden');
   renderLobby();
