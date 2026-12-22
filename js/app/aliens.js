@@ -11,7 +11,7 @@ export const ALIENS = [
   { name: 'Zorbl', kind: 'blob', hue: 128, arch: 'station', skill: .45, label: 'Gelatinous absorber',
     blurb: 'A cheerful green jelly with one enormous eye. Absorbs every bet put in front of it. Every single one.' },
   { name: 'Vex-9', kind: 'insect', hue: 190, arch: 'grinder', skill: .82, label: 'Chrome calculator',
-    blurb: 'Four eyes, two mandibles, zero wasted motion. Has computed your range before you have.' },
+    blurb: 'Four eyes, two mandibles, zero wasted motion. Works out your cards before you look at them.' },
   { name: 'Mother Quill', kind: 'bird', hue: 32, arch: 'omc', skill: .7, label: 'Ancient waiter',
     blurb: 'Older than most stars. Folds for a hundred years, then strikes once.' },
   { name: 'Grumblo', kind: 'rock', hue: 24, arch: 'weaktight', skill: .5, label: 'Nervous boulder',

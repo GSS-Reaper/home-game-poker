@@ -62,7 +62,7 @@ export function lineLens(x) {
   if (!facing && (action === 'check' || action === 'bet')) {
     const leading = wasAgg || (street === 'flop' && preRole === 'raiser');
     if (leading && action === 'check') {
-      P.push(`What a check here signals: you've slowed down. After ${street === 'flop' ? 'raising before the flop' : 'betting last time'}, a check says "I don't love my hand any more", and many players will bet into you to take the pot.`);
+      P.push(`What a check here signals: you've slowed down. After ${street === 'flop' ? 'raising before the flop' : 'betting last time'}, a check says "I don't love my hand any more", and many players will bet to take the pot from you.`);
       if (hand === 'strong') { fits = !!bluffy; label = fits ? 'A trap against an aggressive player' : 'Gave up the lead with a strong hand';
         P.push(fits ? `With a strong hand that can work as a trap: ${villain} bluffs often enough that they may bet for you.` : `With a strong hand, the natural follow-up is to keep betting: the story you've been telling ("I'm strong") is true, and worse hands that called before often call again. Checking gives a free card and makes you rely on them betting.`); }
       else if (hand === 'medium') { fits = true; label = 'Correct slow-down';

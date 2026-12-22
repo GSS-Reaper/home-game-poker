@@ -30,5 +30,9 @@ export class Relation {
   }
   decayHand() { this.grudge *= .985; this.hands++; if (this.pushes) this.pushes *= .97; }
   toJSON() { return { ...this }; }
-  static from(j) { return Object.assign(new Relation(j.who), j); }
+  static from(j) {
+    const r = Object.assign(new Relation(j.who), j);
+    for (const m of r.mods) if (m.label === 'rivered me') m.label = 'beat me on the last card';     // older saves
+    return r;
+  }
 }

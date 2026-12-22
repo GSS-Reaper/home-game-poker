@@ -77,8 +77,8 @@ window.addEventListener('pagehide', () => { checkpoint(); noteOpenHand(); });
 setInterval(() => { if (typeof sit !== 'undefined' && sit && ui?.busy) checkpoint(); }, 4000);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const boot = Date.now(), STYLES_SINCE = Date.UTC(2026, 11, 19, 17);
-const VERSION = 'v2.35.0';
-const READ_LABEL = { bluffs_big: 'bluff with big bets', always_stabs: 'bet whenever checked to', folds_to_pressure: 'fold under pressure', calls_everything: 'call everything', raise_means_monster: 'only raise with monsters', big_means_strong: 'bet big when strong', snap_is_weak: 'act fast when weak', tight_player: 'only play premium hands' };
+const VERSION = 'v2.35.1';
+const READ_LABEL = { bluffs_big: 'bluff with big bets', always_stabs: 'bet whenever checked to', folds_to_pressure: 'fold under pressure', calls_everything: 'call everything', raise_means_monster: 'only raise with a very strong hand', big_means_strong: 'bet big when strong', snap_is_weak: 'act fast when weak', tight_player: 'only play the best hands' };
 
 const game = new Game(saved); saved = null;
 game.saveFailed = () => toast('Your phone is out of storage, so this game isn\'t being saved. Free up some space.');
@@ -1325,8 +1325,8 @@ function showProfile(ap, stack) {
   const b = $('btn-think');
   if (b) b.onclick = () => {
     const o = ap.opinionOf(S.humanName);
-    const memTxt = { bluffed_by: 'you bluffed them', bad_beat_by: 'you rivered them', caught_bluff: 'they caught you bluffing', big_loss_vs: 'they lost a big pot to you', sucked_out_on: 'they sucked out on you', read_on: 'they figured out that you…' };
-    $('opinion').innerHTML = `<div class="opinion"><b>Overall read:</b> ${esc(o.label)}${o.hands ? ` <span class="muted">(${o.hands} hands watched)</span>` : ''}
+    const memTxt = { bluffed_by: 'you bluffed them', bad_beat_by: 'you beat them on the last card', caught_bluff: 'they caught you bluffing', big_loss_vs: 'they lost a big pot to you', sucked_out_on: 'they beat you on the last card', read_on: 'they figured out that you…' };
+    $('opinion').innerHTML = `<div class="opinion"><b>Overall read:</b> ${esc(o.label === 'calling station' ? 'never folds' : o.label)}${o.hands ? ` <span class="muted">(${o.hands} hands watched)</span>` : ''}
       ${o.reads?.length ? `<div style="margin-top:6px"><b>Convinced that you…</b><ul>${o.reads.map(r => `<li>${esc(r)}</li>`).join('')}</ul></div>` : ''}
       ${o.lean?.length ? `<div style="margin-top:6px"><b>Impressions</b><ul>${o.lean.map(r => `<li>${esc(r)}</li>`).join('')}</ul></div>` : ''}
       ${o.feelings?.length ? `<div style="margin-top:6px"><b>Feelings</b><ul>${o.feelings.map(r => `<li>${esc(r)}</li>`).join('')}</ul></div>` : ''}

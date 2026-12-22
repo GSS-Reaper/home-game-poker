@@ -31,7 +31,7 @@ const G = [
   ['steal', 'Stealing', /\bsteal(?:s|ing|er|ers)?\b/i, 'Raising mainly to win the blinds, when only a few players are left who could call.'],
   ['stack', 'Stack', /\b(?:deep |short |whole )?stacks?\b/i, 'The chips a player has in front of them.'],
   ['suited', 'Suited', /\bsuited\b/i, 'Two cards of the same suit, so a flush is possible. Worth a little more than the same cards in different suits.'],
-  ['trap', 'Trap', /\btrap(?:s|ped|ping)?\b/i, 'Playing a strong hand quietly, hoping someone else bets into it.'],
+  ['trap', 'Trap', /\btrap(?:s|ped|ping)?\b/i, 'Playing a strong hand quietly, hoping someone else will bet.'],
   ['twopair', 'Two pair or better', /\btwo pair or better\b/i, 'Two pair, three of a kind, a straight, a flush, a full house or higher. Any of these beats a single pair.'],
   ['highcard', 'High card', /\b(?:ace|king|queen|jack|ten|nine|eight|seven) high\b/i, 'No pair yet. "Ace high" means your best card is an ace and nothing matches.'],
   ['tilt', 'Tilt', /\btilt(?:ed|ing)?\b/i, 'Playing worse than usual because you\'re upset, often after a bad loss.'],

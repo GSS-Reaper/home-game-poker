@@ -386,7 +386,7 @@ export class AP {
             this.affect.badBeat(potBB); learn.badBeat = true;
             const wn = this.nameOf(w);
             this.memory.add('bad_beat_by', wn, potBB, potBB >= 60 ? 9 : 7, { hand: this.handNo }, this.rng.next() < this.traits.selfServing ? 'luck' : null);
-            const r = this.relByName(wn); r.add('rivered', 'rivered me', -6 - 6 * this.traits.ego, 4); r.grudge = clamp(r.grudge + .2 * this.traits.volatility);
+            const r = this.relByName(wn); r.add('rivered', 'beat me on the last card', -6 - 6 * this.traits.ego, 4); r.grudge = clamp(r.grudge + .2 * this.traits.volatility);
             this.pending.push(['bad_beat', { p: 1 }]);
           }
         }

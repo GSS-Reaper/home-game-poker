@@ -4,6 +4,7 @@ import { Table } from '../engine/table.js';
 import { RNG } from '../engine/cards.js';
 import { defaultRoster, newcomer, facesLeft, pickTable, makeCharacter, upgradeChar, ARCHETYPES, EXTRAS, AUTHORED } from '../ap/cast.js';
 import { AP } from '../ap/player.js';
+import { plainBio } from '../ap/styles.js';
 import { Director } from '../ap/expression.js';
 import { VENUES, venueForBankroll } from './venues.js';
 import { ALIENS } from './aliens.js';
@@ -119,7 +120,8 @@ export class Game {
     // saved players keep their own copy of their description: refresh it so wording fixes reach them
     const A = ARCHETYPES[rec.char?.arch], au = AUTHORED.find(a => a.name === rec.char?.name);
     if (A) { rec.char.archLabel = A.label; rec.char.archBlurb = A.blurb; }
-    if (au?.bio && !rec.char.alien) rec.char.bio = au.bio;
+    if (rec.char?.alien) rec.char.bio = ALIENS.find(a => a.name === rec.char.name)?.blurb ?? rec.char.bio;
+    else if (rec.char) rec.char.bio = au?.bio ?? plainBio(rec.char.bio);
     this.text.delete(rec);
     const opts = { humanName: this.settings.humanName, director, rng: new RNG(this.rng.int(2 ** 31)) };
     return rec.models || rec.memory ? AP.from(rec, opts) : new AP(rec.char, opts);

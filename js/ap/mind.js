@@ -14,10 +14,10 @@ export const HYPOTHESES = {
   always_stabs:        { label: 'bets every time it\'s checked to them', exploit: { callStab: .12, checkRaise: .05 } },
   folds_to_pressure:   { label: 'folds when you bet', exploit: { bluffMore: .14 } },
   calls_everything:    { label: 'calls everything', exploit: { bluffLess: .2, valueThin: .08 } },
-  raise_means_monster: { label: 'only raises with monsters', exploit: { foldToRaise: .15 } },
+  raise_means_monster: { label: 'only raises with a very strong hand', exploit: { foldToRaise: .15 } },
   big_means_strong:    { label: 'big bets mean a big hand', exploit: { foldToBig: .1 } },
   snap_is_weak:        { label: 'acts fast when weak', exploit: { callSnap: .1 } },
-  tight_player:        { label: 'only plays premium hands', exploit: { stealMore: .12, respect: .08 } },
+  tight_player:        { label: 'only plays the best hands', exploit: { stealMore: .12, respect: .08 } },
 };
 
 // reads that can't both be true of the same person: a player holds one or the other, never both at once
