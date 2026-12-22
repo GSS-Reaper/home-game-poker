@@ -604,3 +604,10 @@ body.large .km p, body.large .km .co-ai p { font-size: 17px; } body.large #gl-ti
 .pu-level { margin: 10px 0 14px; } .pu-level p { font-size: 14px; line-height: 1.45; margin: 6px 0 0; color: var(--muted); } .pu-level p b { color: #fff; }
 .pu-bar { height: 7px; border-radius: 9px; background: #ffffff1c; overflow: hidden; margin-top: 7px; } .pu-bar i { display: block; height: 100%; border-radius: 9px; background: #c9a45c; }
 body.large .purse-btn { font-size: 14px; } body.large .pu-level p, body.large #sheet-purse .kv { font-size: 16px; }
+
+/* ---- first time here */
+.steps { text-align: left; margin: 0 0 14px; padding: 12px 14px 12px 34px; border-radius: 14px; background: var(--panel2); font-size: 16px; line-height: 1.45; }
+.steps li + li { margin-top: 8px; }
+.wel-label { display: block; text-align: left; font-size: 14px; font-weight: 600; margin: 4px 0 6px; }
+#wel-name { width: 100%; }
+.modal-card .wel-err { margin: 6px 0 0; min-height: 0; text-align: left; color: #f0a08a; }

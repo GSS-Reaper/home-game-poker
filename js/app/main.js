@@ -77,7 +77,8 @@ window.addEventListener('pagehide', () => { checkpoint(); noteOpenHand(); });
 setInterval(() => { if (typeof sit !== 'undefined' && sit && ui?.busy) checkpoint(); }, 4000);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const boot = Date.now(), STYLES_SINCE = Date.UTC(2026, 11, 19, 17);
-const VERSION = 'v2.35.1';
+const VERSION = 'v2.36.0';
+const APP_URL = 'https://gss-reaper.github.io/home-game-poker/';
 const READ_LABEL = { bluffs_big: 'bluff with big bets', always_stabs: 'bet whenever checked to', folds_to_pressure: 'fold under pressure', calls_everything: 'call everything', raise_means_monster: 'only raise with a very strong hand', big_means_strong: 'bet big when strong', snap_is_weak: 'act fast when weak', tight_player: 'only play the best hands' };
 
 const game = new Game(saved); saved = null;
@@ -263,9 +264,16 @@ function bindLobby() {
     let prep; try { prep = await log.prepareExport({ state: game.s }); } catch (e) { return toast('Couldn\'t gather the logs: ' + e.message); }
     modal(`<h2>Logs ready</h2><p>${prep.hands} hands · ${prep.kb} KB.<br>Tap <b>Share</b>, then pick <b>Drive</b> (or Mail, Messages, Save to Files).</p>
       <button class="btn primary" data-act="share">Share…</button><button class="btn" data-act="copy">Copy as text instead</button><button class="btn" data-act="no">Cancel</button>`, {
-      share: () => log.share(prep).then(() => toast('Sent. Thanks!'), e => { if (e.name !== 'AbortError') toast('Sharing didn\'t work here — try "Copy as text" and paste it to Claude.'); }),
-      copy: () => log.copy(prep).then(() => toast('Copied. Paste it into a message to Claude.'), () => toast('Couldn\'t copy — the log may be too big.')),
+      share: () => log.share(prep).then(() => toast('Sent. Thanks!'), e => { if (e.name !== 'AbortError') toast('Sharing didn\'t work here — try "Copy as text" and paste it into a message.'); }),
+      copy: () => log.copy(prep).then(() => toast('Copied. Paste it into a message.'), () => toast('Couldn\'t copy — the log may be too big.')),
     });
+  };
+  $('btn-share').onclick = async () => {
+    const text = 'Come play Home Game Poker with me. On an iPhone, open this in Safari and it will show you how to add it to your Home Screen.';
+    try {
+      if (navigator.share) await navigator.share({ title: 'Home Game Poker', text, url: APP_URL });
+      else { await navigator.clipboard.writeText(APP_URL); toast('Link copied. Paste it into a message.'); }
+    } catch (e) { if (e.name !== 'AbortError') modal(`<h2>Share this link</h2><p style="user-select:text;-webkit-user-select:text;word-break:break-all">${APP_URL}</p><button class="btn primary" data-act="ok">Done</button>`, {}); }
   };
   // a copy of the whole game as a file: for a new phone, or if this one ever loses it
   $('btn-backup').onclick = async () => {
@@ -1345,6 +1353,38 @@ function maybeReload() { if (updatePending && !sit && !overlayOpen()) location.r
 let toastTimer;
 function toast(text) { const t = $('toast'); t.textContent = text; t.classList.toggle('at-table', !$('table-screen').classList.contains('hidden')); t.classList.remove('hidden'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.add('hidden'), 2600); }
 
+// ======================================================================= first time here
+/** A new player: what this is, and a name. On an iPhone in the browser, first how to install it, because the Home Screen
+ *  app keeps its own separate save (a game started in Safari would be left behind). Shown until they start. */
+function welcome(here = false) {
+  const ua = navigator.userAgent, ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+  const app = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
+  const intro = `<div class="eyebrow">Welcome</div><h2>Home Game Poker</h2>`;
+  if (ios && !app && !here) {
+    modal(`${intro}<p>Put it on your Home Screen first. It takes a few seconds, and then it works like any other app, even with no internet.</p>
+      <ol class="steps">${/Safari\//.test(ua) ? '' : '<li>Open this page in <b>Safari</b>.</li>'}<li>Tap the <b>Share</b> button. If you don't see it, tap <b>•••</b> first.</li>
+        <li>Scroll down and tap <b>Add to Home Screen</b>, then <b>Add</b>.</li><li>Open <b>Home Game</b> from your Home Screen.</li></ol>
+      <p class="small">Do this before you play. A game started here won't move over to the app.</p>
+      <button class="btn" data-act="here">Play here instead</button>`, { here: () => welcome(true) });
+    return;
+  }
+  modal(`${intro}<p>The other players have moods, bad habits and long memories. They notice how you play and adjust to it. It's all play money.</p>
+    <label class="wel-label" for="wel-name">What should they call you?</label><input type="text" id="wel-name" maxlength="14" autocomplete="off" autocapitalize="words" placeholder="Your name">
+    <p class="small wel-err" id="wel-err"></p>
+    <button class="btn primary" id="wel-go">Start playing</button>
+    ${/Android/.test(ua) && !app ? '<p class="small" style="margin:14px 0 0">To keep it as an app, open your browser\'s menu and tap <b>Add to Home screen</b>.</p>' : ''}`, { done: () => {} });
+  const inp = $('wel-name');
+  const go = () => {
+    const v = inp.value.trim().slice(0, 14);
+    if (v && v !== game.settings.humanName) {
+      if (game.nameTaken(v)) { $('wel-err').textContent = `There's already a player called ${v}. Try a nickname or add an initial.`; inp.focus(); return; }
+      game.setHumanName(v);
+    }
+    game.settings.welcomed = true; game.save(); renderLobby(); $('modal').classList.add('hidden'); setTimeout(maybeReload, 300);
+  };
+  $('wel-go').onclick = go; inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); go(); } };
+}
+
 // ======================================================================= the coach's screens
 function buildCoachUI() {
   return makeCoachUI({ $, esc, modal, toast, cardHTML, game, model: coachModel,
@@ -1380,6 +1420,7 @@ if (game.s.current) {
     });
   } else { settle(); toast('Your last game was interrupted; your chips went back into your bankroll.'); }
 }
+else if (!game.settings.welcomed && !game.s.career.hands && !game.s.sessionCount && !window.claude) welcome();
 // v2.33: the coach keeps a book on everyone. Start it off from the hands already in this phone's logs, back to when
 // today's playing styles arrived (v2.30). A game still open is counted when it ends.
 if (!game.s.bookFrom) setTimeout(async () => {

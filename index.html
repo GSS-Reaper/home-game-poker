@@ -9,6 +9,15 @@
 <meta name="apple-mobile-web-app-title" content="Home Game">
 <meta name="theme-color" content="#111214">
 <title>Home Game Poker</title>
+<meta name="description" content="Poker against players with moods, bad habits and long memories. Play money only.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Home Game Poker">
+<meta property="og:description" content="Poker against players with moods, bad habits and long memories. Play money only.">
+<meta property="og:url" content="https://gss-reaper.github.io/home-game-poker/">
+<meta property="og:image" content="https://gss-reaper.github.io/home-game-poker/share/preview.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <link rel="icon" href="icons/icon-192.png">
@@ -87,9 +96,14 @@
         <input type="text" id="set-name" maxlength="14" autocomplete="off">
       </div>
       <div class="card">
-        <div class="row"><strong>Logs for Claude</strong><span id="log-count" class="muted"></span></div>
-        <p class="hint small">Every hand is recorded, including what each player was thinking. Tap below, then choose Google Drive (or Mail) to send the file.</p>
-        <button class="btn" id="btn-export">Send logs to Claude</button>
+        <div class="row"><strong>Share with a friend</strong></div>
+        <p class="hint small">Sends a link to the game. Your friend starts fresh, and nothing from your game goes with it.</p>
+        <button class="btn" id="btn-share">Share the game</button>
+      </div>
+      <div class="card">
+        <div class="row"><strong>Game logs</strong><span id="log-count" class="muted"></span></div>
+        <p class="hint small">Every hand is recorded, including what each player was thinking. If something looks wrong, send the file to whoever shared the game with you (or save it to Drive).</p>
+        <button class="btn" id="btn-export">Send logs</button>
       </div>
       <div class="card">
         <div class="row"><strong>Back up your game</strong></div>
