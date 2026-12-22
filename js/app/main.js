@@ -13,6 +13,7 @@ import { attachHaptics, setHaptics } from './haptics.js';
 import { CoachTracker, reviewHand, tallyReview, sessionPatterns, cardTxt, isRoutine, describeShown } from './coach.js';
 import { tablePatterns, habitsOf } from './opponents.js';
 import { foldIn } from './book.js';
+import { purse } from './purse.js';
 import { YouModel } from './coachmodel.js';
 import { makeCoachUI } from './coachui.js';
 import { glossify, bindGlossary } from './glossary.js';
@@ -76,7 +77,7 @@ window.addEventListener('pagehide', () => { checkpoint(); noteOpenHand(); });
 setInterval(() => { if (typeof sit !== 'undefined' && sit && ui?.busy) checkpoint(); }, 4000);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const boot = Date.now(), STYLES_SINCE = Date.UTC(2026, 11, 19, 17);
-const VERSION = 'v2.33.0';
+const VERSION = 'v2.34.0';
 const READ_LABEL = { bluffs_big: 'bluff with big bets', always_stabs: 'bet whenever checked to', folds_to_pressure: 'fold under pressure', calls_everything: 'call everything', raise_means_monster: 'only raise with monsters', big_means_strong: 'bet big when strong', snap_is_weak: 'act fast when weak', tight_player: 'only play premium hands' };
 
 const game = new Game(saved); saved = null;
@@ -419,8 +420,35 @@ function youFace() {
 function youLook() { return { sex: 'm', age: 40, hair: 'short', hairColor: '#3b2a1e', skin: 1, shirt: '#e9c46a' }; }
 const seatEl = s => $('seat-' + s);
 function updateStacks(stacks) {
+  myChips(stacks[0]);
   stacks.forEach((v, i) => stackChips(i, v));
   stacks.forEach((v, i) => { const el = seatEl(i)?.querySelector('.stack'); if (seatEl(i)?.classList.contains('empty')) { if (el) el.textContent = ''; return; } if (el) el.textContent = v > 0 ? fmt(v) : (sit.mode === 'tourney' ? 'Out' : 'Busted'); seatEl(i)?.classList.toggle('out', v <= 0 && ui.handOver); });
+}
+// ---- your money, one tap away during a game. It uses the chips you can see on the table, never the engine's own count,
+// which may already know how the hand ends.
+function myChips(v) {
+  ui.chips = v; const p = purse(game, sit, v);
+  $('btn-purse').textContent = `${money(p.total)} ›`;
+  if (!$('sheet-purse').classList.contains('hidden')) renderPurse();
+}
+function renderPurse() {
+  const p = purse(game, sit, ui.chips ?? sit.table.stacks[0]), cash = p.mode === 'cash', el = $('sheet-purse');
+  const inPot = cash && ui.busy && !ui.handOver ? Math.max(0, (ui.startStacks?.[0] ?? 0) - p.chips) : 0;
+  const row = (a, b) => `<dt>${a}</dt><dd>${b}</dd>`;
+  const level = x => {
+    const have = Math.min(1, p.total / x.need), todo = [];
+    if (x.unlock) todo.push(`Finish 1st or 2nd at level ${x.unlock} to unlock it.`);
+    if (x.short) todo.push(`It takes a ${money(x.need)} bankroll, so you need <b>${money(x.short)} more</b>.`);
+    else if (x.ticket) todo.push('You have a free seat, so you don\'t need the money.');
+    else if (x.unlock) todo.push(`It takes a ${money(x.need)} bankroll, and you have that.`);
+    else todo.push('You can enter it now.');
+    return `<div class="pu-level"><div><b>Level ${x.level}</b> <span class="muted">· ${money(x.buyIn)} buy-in</span></div>${x.ticket ? '' : `<div class="pu-bar"><i style="width:${Math.round(have * 100)}%"></i></div>`}<p>${todo.join(' ')}</p></div>`;
+  };
+  const end = e => row(`If you finish ${ordinal(e.place)}`, `<b>${money(e.total)}</b>${e.free ? `, plus a free seat at level ${e.free}` : e.opens ? `, enough for level ${e.opens}` : e.ahead ? `, ${money(e.ahead.short)} short of level ${e.ahead.level}` : ''}`);
+  el.innerHTML = `<div class="sheet-grip"></div><div class="eyebrow">${cash ? 'If you cashed out now' : 'Your bankroll'}</div><h2 class="pu-total">${money(p.total)}</h2>
+    <dl class="kv">${cash ? row('In your bankroll', money(p.bank)) + row('On the table', `${money(p.chips)} (${p.net >= 0 ? 'up' : 'down'} ${money(Math.abs(p.net))})`) + (inPot ? row('In this pot', `${money(inPot)}, not counted above`) : '') + (p.salCut ? row(`${BACKER.name}'s half`, `−${money(p.salCut)}`) : '')
+      : p.ends.map(end).join('') + row('3rd or lower', `${money(p.total)}, no prize`)}${p.owed ? row(`You owe ${BACKER.name}`, `${money(p.owed)}${cash ? '' : ' (his half is already taken off above)'}`) : ''}</dl>
+    <div class="eyebrow">Next tournament level</div>${p.levels.map(level).join('')}`;
 }
 function setStatus(s, text, cls = '') {
   const el = seatEl(s)?.querySelector('.status'); if (!el) return;
@@ -429,11 +457,26 @@ function setStatus(s, text, cls = '') {
   clearTimeout(el._t);
   if (cls !== 'win' && text !== 'All-in') el._t = setTimeout(() => el.classList.add('fade'), 1800);
 }
-function bubble(s, text) {
+// What someone says stays up until the game moves on: the next action, card or deal clears it, but never before there
+// has been time to read it. While nothing is happening (your turn, between hands) it stays. Tap one to dismiss it.
+function bubble(s, text, fresh = false) {
   const el = seatEl(s); if (!el || hurry) return;
   el.querySelector('.bubble')?.remove();
   const b = document.createElement('div'); b.className = 'bubble'; b.textContent = text; el.appendChild(b);
-  setTimeout(() => b.remove(), 3200 + text.length * 35);
+  b._until = performance.now() + 4000 + text.length * 45; b._hand = fresh ? null : ui?.handId;
+  b.onclick = e => { e.stopPropagation(); b.remove(); };
+  // the two players at the top: a long remark leans toward the middle rather than cover Leave or Log
+  const top = el.getBoundingClientRect().top - 10 - b.offsetHeight;
+  if ((s === 3 || s === 4) && top < ($(s === 3 ? 'btn-leave' : 'btn-log').getBoundingClientRect().bottom)) b.classList.add('inward');
+}
+/** the game moved on: clear what's been read, and let the rest go once its time is up */
+function clearBubbles(ev) {
+  for (const b of document.querySelectorAll('#seats .bubble')) {
+    const left = b._until - performance.now();
+    // you dealt the next hand: talk about the last one goes at once (greetings and "Topping up" stay)
+    if (left <= 0 || (ev.type === 'hand_start' && b._hand != null && b._hand !== ev.hand && !game.settings.autoDeal)) b.remove();
+    else if (!b._going) { b._going = true; setTimeout(() => b.remove(), left); }
+  }
 }
 
 // ---------------------------------------------------------------- cards
@@ -553,7 +596,7 @@ function nextHand() {
     addLog(esc(n.text));
     if (n.kind === 'leave') toast(n.text + '.');
     else if (n.kind === 'join') { toast(n.text + '.'); if (n.greet) setTimeout(() => bubble(n.seat, n.greet), 500); }
-    else if (n.seat > 0) bubble(n.seat, 'Topping up.');
+    else if (n.seat > 0) bubble(n.seat, 'Topping up.', true);
     else if (n.kind !== 'blinds') toast(n.text);
   }
   if (sit.cleanedOut) return cleanedOut();
@@ -610,6 +653,7 @@ async function animate(ev) {
   queueMicrotask(updatePre);
   if (ui.cur && ev.type !== 'hand_start') { const { history, view, ...light } = ev; ui.cur.events.push(light); }
   diag.phase = 'animating ' + ev.type; diag.progress();
+  if (['hand_start', 'action', 'board', 'win'].includes(ev.type)) clearBubbles(ev);
   const t = sit.table, S = game.settings;
   if (ev.type !== 'hand_start') log.event(ev);
   switch (ev.type) {
@@ -750,7 +794,7 @@ async function animate(ev) {
       break;
   }
 }
-function updateStack(s, v) { const el = seatEl(s)?.querySelector('.stack'); if (el) el.textContent = fmt(v); stackChips(s, v); }
+function updateStack(s, v) { if (s === 0) myChips(v); const el = seatEl(s)?.querySelector('.stack'); if (el) el.textContent = fmt(v); stackChips(s, v); }
 const cardsTxt = cs => cs.map(c => { const r = RANKS[rank(c)]; return (r === 'T' ? '10' : r) + '♣♦♥♠'[suit(c)]; }).join(' ');
 
 async function handFinished(hid) {
@@ -1073,6 +1117,7 @@ function bindControls() {
     leaveTable();
   };
   $('btn-log').onclick = () => openSheet('sheet-log');
+  $('btn-purse').onclick = () => { renderPurse(); openSheet('sheet-purse'); };
   $('log').onclick = e => { const h = e.target.closest('[data-hand]'); if (h) showHandSummary(+h.dataset.hand); };
   document.querySelectorAll('.flag').forEach(b => b.onclick = () => openFlag(b.dataset.flag));
   $('flag-cancel').onclick = closeSheets;
