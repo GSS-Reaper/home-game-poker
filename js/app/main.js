@@ -17,7 +17,7 @@ import { purse } from './purse.js';
 import { YouModel } from './coachmodel.js';
 import { makeCoachUI } from './coachui.js';
 import { glossify, bindGlossary } from './glossary.js';
-import { rabbitOutcome, rabbitFee, apWantsRabbit, rabbitLine, rabbitBystander } from './rabbit.js';
+import { rabbitOutcome, rabbitFee, apWantsRabbit, talkKind, rabbitFacts, rabbitAsk, rabbitReact, rabbitBystander } from './rabbit.js';
 
 const $ = id => document.getElementById(id);
 // your saved game: read before anything else starts. If a newer copy exists but the phone can't hand it over, stop here rather than
@@ -77,7 +77,7 @@ window.addEventListener('pagehide', () => { checkpoint(); noteOpenHand(); });
 setInterval(() => { if (typeof sit !== 'undefined' && sit && ui?.busy) checkpoint(); }, 4000);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const boot = Date.now(), STYLES_SINCE = Date.UTC(2026, 11, 19, 17);
-const VERSION = 'v2.37.0';
+const VERSION = 'v2.38.0';
 const APP_URL = 'https://gss-reaper.github.io/home-game-poker/';
 const READ_LABEL = { bluffs_big: 'bluff with big bets', always_stabs: 'bet whenever checked to', folds_to_pressure: 'fold under pressure', calls_everything: 'call everything', raise_means_monster: 'only raise with a very strong hand', big_means_strong: 'bet big when strong', snap_is_weak: 'act fast when weak', tight_player: 'only play the best hands' };
 
@@ -885,7 +885,8 @@ function rabbitMsgForYou(r) {
 // A rabbit hunt is one sequence: the cards come out, then someone comments. The next hand can't be dealt
 // until it's over: tapping Deal during it just queues the deal (see nextHand).
 function rabbitLock(run) {
-  const p = (async () => { try { await run(); } catch (e) { if (e !== GONE) console.warn('rabbit', e); } })();
+  const here = sit;
+  const p = (async () => { try { await run(); if (sit === here) { sit.snapshot(); game.save(); } } catch (e) { if (e !== GONE) console.warn('rabbit', e); } })();
   ui.rabbitRun = p; updateDealBtn();
   p.finally(() => { if (ui.rabbitRun === p) { ui.rabbitRun = null; updateDealBtn(); } });
   return p;
@@ -899,6 +900,11 @@ function updateDealBtn() {
   b.classList.toggle('waiting', wait);
   b.textContent = wait ? (ui.dealQueued ? 'Dealing after the rabbit…' : 'Rabbit hunt…') : ui.leaveAfter ? 'Leave table' : 'Deal next hand';
 }
+/** what can be said about this hunt (seat = who paid), and how it went for them */
+function rabbitTalk(r, seat, fee) {
+  const T = sit.director.table, w = T.r?.w ?? null, kind = r.holes[seat] ? talkKind(r.holes[seat], r.board, [...r.board, ...r.cards]) : null;
+  return { kind, facts: rabbitFacts({ table: T, payer: sit.table.players[seat].name, kind, board: r.board, cards: r.cards, fee, fmt, winner: w != null ? T.r.names[w] : null, winnerIsYou: w === 0 }) };
+}
 async function rabbitYou() {
   if (!ui.rabbit || ui.rabbit.taken || ui.busy || ui.rabbitRun) return;
   ui.rabbit.taken = true; updateRabbitBtn();
@@ -910,9 +916,9 @@ async function rabbitYou() {
     const r = ui.rabbit;
     $('table-msg').textContent = '🐇 ' + rabbitMsgForYou(r) + (fee ? ` · your ${fmt(fee)} goes in the next pot` : '');
     $('table-msg').classList.add('why', 'light');
-    const outcome = r.holes[0] ? rabbitOutcome(r.holes[0], r.board, [...r.board, ...r.cards]).kind : null;
+    const { kind, facts } = rabbitTalk(r, 0, fee);
     await pauseAt(here, 700 * Math.max(.6, spd()));
-    const by = rabbitBystander(sit.aps, 0, Math.random, { always: true, outcome, fee, stacks: sit.table.stacks, won: !r.folded.has(0) });
+    const by = rabbitBystander(sit.aps, 0, facts, { kind, stacks: sit.table.stacks, won: !r.folded.has(0) });
     if (by?.text) { bubble(by.seat, by.text); addLog(`<span class="chat">${esc(name(by.seat))}: “${esc(by.text)}”</span>`); }
     await sleep(1600 * Math.max(.6, spd()));   // time to read it
   });
@@ -932,21 +938,20 @@ async function apRabbit(r, pick, fee) {
   await pauseAt(here, 900 * spd());
   ui.rabbitCool = 0;
   const nm = name(pick.seat);
-  bubble(pick.seat, rabbitLine('ask', pick.ap) ?? 'Rabbit.');
+  bubble(pick.seat, rabbitAsk(pick.ap, { table: sit.director.table, cards: r.cards, fee, fmt }) ?? 'Rabbit.');
   if (fee) { sit.table.payRabbit(pick.seat, fee); updateStack(pick.seat, sit.table.stacks[pick.seat]); }
   addLog(`${esc(nm)} ${fee ? `pays ${fmt(fee)} to rabbit hunt <span class="muted small">(it goes into the next pot)</span>` : 'asks to rabbit hunt'}`);
   sit.snapshot(); game.save();
   await pauseAt(here, 700 * spd());
   await showRabbit(); await pauseAt(here, 0);
-  const o = rabbitOutcome(r.holes[pick.seat] ?? [], r.board, [...r.board, ...r.cards]);
-  const line = rabbitLine(o.kind, pick.ap);
+  const { kind, facts } = rabbitTalk(r, pick.seat, fee), line = kind ? rabbitReact(pick.ap, kind, facts) : null;
   $('table-msg').textContent = `🐇 ${nm} wanted to see what was coming` + (r.holes[0] ? ` · ${rabbitMsgForYou(r)}` : '');
   $('table-msg').classList.add('why', 'light');
   await pauseAt(here, 500 * spd());
   const said = line ?? 'Huh.';   // the one who paid always reacts
   bubble(pick.seat, said); addLog(`<span class="chat">${esc(nm)}: “${esc(said)}”</span>`);
   await pauseAt(here, 1400 * Math.max(.6, spd()));
-  if (Math.random() < .5) { const by = rabbitBystander(sit.aps, pick.seat, Math.random, { fee, stacks: sit.table.stacks }); if (by?.text) { bubble(by.seat, by.text); addLog(`<span class="chat">${esc(name(by.seat))}: “${esc(by.text)}”</span>`); await sleep(1400 * Math.max(.6, spd())); } }
+  if (Math.random() < .5) { const by = rabbitBystander(sit.aps, pick.seat, facts, { kind, stacks: sit.table.stacks }); if (by?.text) { bubble(by.seat, by.text); addLog(`<span class="chat">${esc(name(by.seat))}: “${esc(by.text)}”</span>`); await sleep(1400 * Math.max(.6, spd())); } }
   await sleep(400 * Math.max(.6, spd()));
 }
 function hideControls() { $('pre-row')?.classList.add('hidden'); $('quick').classList.add('hidden'); $('action-row').classList.add('hidden'); $('bet-panel').classList.add('hidden'); $('showmuck').classList.add('hidden'); }

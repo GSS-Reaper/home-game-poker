@@ -2,7 +2,7 @@
 // House rule here (a common home-game custom): it costs one big blind, and that money goes into the NEXT pot.
 // The APs do it too, mostly the curious, loose, social types right after folding; the old-school players think
 // it's a waste of money and sometimes say so.
-import { describeHand, evaluate, category } from '../engine/cards.js';
+import { describeHand, evaluate, category, rank, suit } from '../engine/cards.js';
 import { sayNow } from '../ap/talk.js';
 
 // how likely each kind of player is to pay to see it, right after folding a hand they cared about
@@ -42,39 +42,61 @@ export function apWantsRabbit({ hand, aps, stacks, bb, fee, cooldown, rng = Math
   return best;
 }
 
-const LINES = {
-  ask: ['Hang on, run it out. I want to see.', 'Rabbit! I need to know.', 'Show me what was coming.', 'Ugh, I have to see it. Rabbit.', 'Deal it out, I\'ll pay.'],
-  hit: ['See?! That was MY card.', 'Of course. Would\'ve hit. Of course.', 'Story of my life.', 'I knew it. I KNEW it.', 'Never folding again.', 'That one\'s going to haunt me.'],
-  pair: ['Eh. Probably wasn\'t good enough anyway.', 'Hm. Close-ish.', 'Would\'ve made something. Maybe.'],
-  miss: ['Nope. Good fold.', 'Okay, I feel better now.', 'Nothing. Worth it to know.', 'Bricks. Good.', 'Ha, wouldn\'t have helped at all.'],
-  scoff: ['Paying to see what you didn\'t play for?', 'Rabbit hunting. Costs money, wins nothing.', 'Those cards don\'t count, you know.', 'Every time.'],
-  thanks: ['Thanks for the extra in the pot.', 'I\'ll take that rabbit money next hand.', 'Sweetens the next pot. I like it.'],
-  alienAsk: ['The unrevealed cards. I must see them.', 'Show the hidden future. I will pay the toll.'],
-  alienHit: ['The future was mine. It was MINE.', 'A painful timeline.'],
-  alienMiss: ['A barren future. Good.', 'Nothing. The universe is kind.'],
-};
-export function rabbitLine(kind, ap) {
-  const alien = ap?.char?.voice === 'alien';
-  const key = alien ? (kind === 'ask' ? 'alienAsk' : kind === 'hit' ? 'alienHit' : kind === 'miss' || kind === 'pair' ? 'alienMiss' : null) : kind;
-  const pool = key ? LINES[key] : null; if (!pool) return null;
-  const pick = ap?.rng ? ap.rng.pick(pool) : pool[Math.floor(Math.random() * pool.length)];
-  return pick;
+// ------------------------------------------------------------------ what people say about it (lines: talk_lines_rabbit.js)
+const RANK = ['deuce', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'jack', 'queen', 'king', 'ace'];
+const SUIT = ['clubs', 'diamonds', 'hearts', 'spades'];
+const NUM = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
+const times = n => (n === 1 ? 'once' : n === 2 ? 'twice' : `${NUM[n] ?? n} times`);
+const famOf = ap => ap.char.family ?? ap.char.arch, isAlien = ap => ap?.char?.voice === 'alien';
+
+/** the outcome as people would talk about it: two pair only because the board paired isn't a card you'd kick yourself over */
+export function talkKind(hole, boardThen, fullBoard) {
+  const o = rabbitOutcome(hole, boardThen, fullBoard);
+  return o.kind === 'hit' && o.cat === 2 && category(evaluate(fullBoard)) >= 1 ? 'pair' : o.kind;
 }
 
-const ANY = ['Huh. Interesting.', 'There you go.', 'Well, now we know.'];
+/** Note a hunt in the night's tallies (kept with the table's, so they survive closing the app) and return the facts a
+ *  comment may use: only what everyone can see. payer/winner are names; winnerIsYou: the human took the pot. */
+export function rabbitFacts({ table, payer, kind = null, board, cards, fee = 0, fmt = String, winner = null, winnerIsYou = false }) {
+  const all = (table.rabbits ??= {}), t = (all[payer] ??= { n: 0, hit: 0, pair: 0, miss: 0 });
+  t.n++; if (kind) t[kind]++;
+  const last = cards[cards.length - 1], r = rank(last), full = [...board, ...cards];
+  const flush = [0, 1, 2, 3].find(s => full.filter(c => suit(c) === s).length >= 3 && cards.some(c => suit(c) === s));
+  return {
+    vars: { card: RANK[r], acard: `${r === 12 || r === 6 ? 'an' : 'a'} ${RANK[r]}`, who: payer, foe: winner && !winnerIsYou ? winner : null, suit: flush != null ? SUIT[flush] : null,
+      fee: fee > 0 ? fmt(fee) : null, n: NUM[t.n] ?? String(t.n), times: times(t.n), same: kind ? times(t[kind]) : null },
+    tags: { one: cards.length === 1, two: cards.length === 2, five: cards.length === 5, ace: r === 12, low: r <= 4,
+      paired: full.filter(c => rank(c) === r).length >= 2, suited: flush != null, paid: fee > 0, free: !(fee > 0),
+      toyou: !!winnerIsYou, tofoe: !!winner && !winnerIsYou, again: t.n >= 2, hitsagain: kind === 'hit' && t.hit >= 2, missagain: kind === 'miss' && t.miss >= 2, pairagain: kind === 'pair' && t.pair >= 2,
+      ohit: kind === 'hit', opair: kind === 'pair', omiss: kind === 'miss' },
+  };
+}
+const speak = (ap, id, f, must = true) => sayNow(ap, id, f?.vars ?? {}, f?.tags ?? {}, { must, own: isAlien(ap) });
 
-/** someone else at the table comments on a rabbit hunt. With always, somebody always says something
- *  (outcome = what it would have done for the payer: 'hit' | 'pair' | 'miss'). */
-export function rabbitBystander(aps, payerSeat, rng = Math.random, { always = false, outcome = null, won = false, fee = 0, stacks = null } = {}) {
-  const pool = aps.map((ap, i) => ({ ap, seat: i + 1 })).filter(x => x.seat !== payerSeat && (!stacks || stacks[x.seat] > 0) && x.ap?.char && x.ap.char.voice !== 'alien');
-  const scoffer = pool.find(x => SCOFFERS.has(x.ap.char.family ?? x.ap.char.arch));
-  if (scoffer && fee > 0 && !won && rng() < .3) return { seat: scoffer.seat, text: rabbitLine('scoff', scoffer.ap) };
-  const greedy = pool.find(x => ['gambler', 'lagfish'].includes(x.ap.char.family ?? x.ap.char.arch));
-  if (greedy && fee > 0 && rng() < .15) return { seat: greedy.seat, text: rabbitLine('thanks', greedy.ap) };
-  if (!always || !pool.length) return null;
-  // the chattiest person at the table reacts
-  const talker = pool.slice().sort((a, b) => (b.ap.traits?.chattiness ?? .5) - (a.ap.traits?.chattiness ?? .5) + (rng() - .5) * .3)[0];
-  // about YOUR rabbit hunt: by how it would have gone for you (lines in talk_lines_watch.js)
-  const t = payerSeat === 0 && (won || outcome) ? sayNow(talker.ap, won ? 'rabbit_won' : `rabbit_${outcome}`) : null;
-  return { seat: talker.seat, text: t ?? ANY[Math.floor(rng() * ANY.length)] };
+/** the player who pays: asking for it (before any card is out, so only what's known then) */
+export function rabbitAsk(ap, { table, cards, fee = 0, fmt = String }) {
+  const n = table?.rabbits?.[ap.name]?.n ?? 0;
+  return speak(ap, 'rab_ask', { vars: { fee: fee > 0 ? fmt(fee) : null }, tags: { one: cards.length === 1, two: cards.length === 2, five: cards.length === 5, paid: fee > 0, free: !(fee > 0), again: n >= 1 } });
+}
+/** ...and reacting to what came */
+export const rabbitReact = (ap, kind, facts) => speak(ap, `rab_${kind}`, facts);
+
+let lastBy = null;      // who commented on the last hunt: let someone else have a turn
+/** someone else at the table comments. payerSeat 0 = your hunt: somebody always speaks. Otherwise they may let it go. */
+export function rabbitBystander(aps, payerSeat, facts, { kind = null, won = false, stacks = null, rng = Math.random } = {}) {
+  const pool = aps.map((ap, i) => ({ ap, seat: i + 1 })).filter(x => x.seat !== payerSeat && (!stacks || stacks[x.seat] > 0) && x.ap?.char);
+  if (!pool.length) return null;
+  // chattier people more often, but not the same person every time
+  const choose = list => {
+    const w = list.map(x => (.15 + (x.ap.traits?.chattiness ?? .5)) * (x.ap.name === lastBy && list.length > 1 ? .2 : 1));
+    let r = rng() * w.reduce((a, b) => a + b, 0); for (let i = 0; i < list.length; i++) if ((r -= w[i]) <= 0) return list[i];
+    return list[list.length - 1];
+  };
+  const say = (x, id, must) => { const text = speak(x.ap, id, facts, must); if (text) lastBy = x.ap.name; return text ? { seat: x.seat, text } : null; };
+  const paid = !!facts.tags.paid, human = pool.filter(x => !isAlien(x.ap));
+  const scoffers = human.filter(x => SCOFFERS.has(famOf(x.ap))), greedy = human.filter(x => ['gambler', 'lagfish'].includes(famOf(x.ap)));
+  if (scoffers.length && paid && !won && rng() < .25) { const s = say(choose(scoffers), 'rab_scoff', false); if (s) return s; }
+  if (greedy.length && paid && rng() < .12) { const s = say(choose(greedy), 'rab_thanks', false); if (s) return s; }
+  if (payerSeat === 0) return say(choose(pool), won ? 'rabbit_won' : `rabbit_${kind ?? 'pair'}`, true);
+  return kind ? say(choose(pool), 'rab_saw', false) : null;
 }

@@ -77,7 +77,7 @@ export class Director {
     return b.text;
   }
   // lines heard at any table lately (kept across sessions): not used again until hundreds of others have gone by
-  markHeard(key) { this.heard_.push(key); this.heardSet.add(key); if (this.heard_.length > 600) this.heardSet.delete(this.heard_.shift()); }
+  markHeard(key) { if (this.heardSet.has(key)) this.heard_.splice(this.heard_.indexOf(key), 1); this.heard_.push(key); this.heardSet.add(key); if (this.heard_.length > 600) this.heardSet.delete(this.heard_.shift()); }
   heardLately(key) { return this.heardSet.has(key); }
   toJSON() { return { table: this.table.toJSON(), lastEvent: this.lastEvent }; }
   load(j) { if (j) { this.table = new TableTracker(j.table); this.lastEvent = j.lastEvent ?? {}; } }

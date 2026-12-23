@@ -12,6 +12,7 @@ import { WINS } from './talk_lines_win.js';
 import { LOSSES } from './talk_lines_lose.js';
 import { WATCHING } from './talk_lines_watch.js';
 import { OTHER } from './talk_lines_other.js';
+import { RABBIT } from './talk_lines_rabbit.js';
 
 // ------------------------------------------------------------------ the lines
 // Format: "# event" then "speaker: line | line". Speaker = a character's name, a voice, or "any". "<tag !tag>" at the
@@ -31,7 +32,7 @@ export function parseLines(text, into = {}) {
   return into;
 }
 export const LINES = {};
-for (const t of [WINS, LOSSES, WATCHING, OTHER]) parseLines(t, LINES);
+for (const t of [WINS, LOSSES, WATCHING, OTHER, RABBIT]) parseLines(t, LINES);
 
 const NUM = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'];
 const NTH = ['', 'first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth', 'tenth'];
@@ -46,7 +47,7 @@ export function fillLine(t, v) {
 export class TableTracker {
   constructor(j = null) {
     this.hands = 0; this.dryFrom = {}; this.streak = { who: null, n: 0 }; this.folds = {}; this.beats = {}; this.stabs = {};
-    this.lost = {}; this.sat = {}; this.played = {}; this.alive = null;
+    this.lost = {}; this.sat = {}; this.played = {}; this.alive = null; this.rabbits = {};
     if (j) Object.assign(this, j);
     this.h = null; this.r = null; this.last = null;
   }
@@ -245,15 +246,22 @@ function tagsOf(ap, T, cash) {
 const passes = (line, tags) => !line.tags || line.tags.every(t => (t[0] === '!' ? tags[t.slice(1)] === false : tags[t] === true));
 const keyOf = t => { let h = 5381; for (let i = 0; i < t.length; i++) h = (h * 33 ^ t.charCodeAt(i)) >>> 0; return h.toString(36); };
 
-/** pick a fresh line for an event in this character's voice; null if there's nothing new to say */
-export function lineFor(ap, id, vars, tags, rng = ap.rng) {
+/** pick a fresh line for an event in this character's voice; null if there's nothing new to say.
+ *  must: somebody has to speak, so once everything has been heard, use one of those heard longest ago.
+ *  own: only their own lines, not the ones written for anyone */
+export function lineFor(ap, id, vars, tags, rng = ap.rng, { must = false, own = false } = {}) {
   const L = LINES[id]; if (!L) return null;
-  const cands = [];
-  for (const [who, weight] of [[ap.name, 3], [ap.char.voice, 1.3], ['any', .5]]) for (const l of L[who] ?? []) {
-    if (!passes(l, tags) || ap.director?.heardLately(keyOf(l.t))) continue;
+  let cands = []; const stale = [], D = ap.director;
+  for (const [who, weight] of [[ap.name, 3], [ap.char.voice, 1.3], ['any', own ? 0 : .5]]) for (const l of weight ? L[who] ?? [] : []) {
+    if (!passes(l, tags)) continue;
+    if (D?.heardLately(keyOf(l.t))) {
+      if (must) { const text = fillLine(l.t, vars); if (!text.includes('\u0000')) stale.push([text, 1, l.t, D.heard_.lastIndexOf(keyOf(l.t))]); }
+      continue;
+    }
     const text = fillLine(l.t, vars); if (text.includes('\u0000')) continue;     // a fact it needs isn't known
     cands.push([text, weight * (l.tags ? 1.8 : 1) * (l.t.includes('{') ? 1.4 : 1), l.t]);
   }
+  if (!cands.length && stale.length) cands = stale.sort((a, b) => a[3] - b[3]).slice(0, 3);
   if (!cands.length) return null;
   let x = rng.next() * cands.reduce((a, c) => a + c[1], 0);
   for (const c of cands) if ((x -= c[1]) <= 0) return { text: c[0], key: keyOf(c[2]) };
@@ -285,7 +293,7 @@ export function bidFor(ap, extra = []) {
   return null;
 }
 /** a line for a situation outside the bidding (greetings, reactions to a hand you showed) */
-export function sayNow(ap, id, vars = {}) {
-  const D = ap.director, T = D?.table; const l = lineFor(ap, id, vars, tagsOf(ap, T ?? new TableTracker(), !!D?.cash));
+export function sayNow(ap, id, vars = {}, tags = {}, opts = {}) {
+  const D = ap.director, T = D?.table; const l = lineFor(ap, id, vars, { ...tagsOf(ap, T ?? new TableTracker(), !!D?.cash), ...tags }, ap.rng, opts);
   if (l) D?.markHeard(l.key); return l?.text ?? null;
 }
