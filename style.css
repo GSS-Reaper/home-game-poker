@@ -618,3 +618,12 @@ body.large .purse-btn { font-size: 14px; } body.large .pu-level p, body.large #s
 #wel-install .btn { margin: 2px 0 10px; }
 .modal-card .ins-or, #install-card .ins-or { margin: 10px 0 6px; }
 #install-card .steps { font-size: 15px; margin: 10px 0; }
+
+/* choosing how a tournament is set up */
+.seg { display: grid; grid-template-columns: repeat(var(--n), 1fr); gap: 3px; background: #00000040; border-radius: 12px; padding: 3px; }
+.seg button { min-width: 0; min-height: 44px; border: 0; border-radius: 9px; background: transparent; color: var(--muted); font: inherit; font-size: 14px; font-weight: 600; padding: 0 2px; }
+.seg button[aria-pressed="true"] { background: var(--accent); color: #1a1408; }
+.seg button[data-every="0"] { margin-left: -6px; font-size: 13px; }
+.seg-label { text-align: left; font-size: 13px; color: var(--muted); margin: 12px 2px 5px; }
+.modal-card .structure-note { color: var(--muted); font-size: 14px; line-height: 1.45; margin: 12px 0 14px; min-height: 6em; }
+.structure-note b { color: var(--text); }

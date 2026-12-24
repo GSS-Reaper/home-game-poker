@@ -1,5 +1,5 @@
 // The app: lobby, table, animations, your controls, logs and flags.
-import { Game, Sitting, CASH_STAKES, LADDER, money, chipsFmt, BLIND_LEVELS, HANDS_PER_LEVEL, BACKER, BANKROLL_MULT } from './game.js';
+import { Game, Sitting, CASH_STAKES, LADDER, money, chipsFmt, PRESETS, CHIP_CHOICES, EVERY_CHOICES, LENGTHS, cleanStructure, BACKER, BANKROLL_MULT } from './game.js';
 import { openStore, settled, dropHand } from './store.js';
 import { Log } from './log.js';
 import { portrait as humanPortrait, dealerPortrait } from './portrait.js';
@@ -77,7 +77,7 @@ window.addEventListener('pagehide', () => { checkpoint(); noteOpenHand(); });
 setInterval(() => { if (typeof sit !== 'undefined' && sit && ui?.busy) checkpoint(); }, 4000);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const boot = Date.now(), STYLES_SINCE = Date.UTC(2026, 11, 19, 17);
-const VERSION = 'v2.38.0';
+const VERSION = 'v2.39.0';
 const APP_URL = 'https://gss-reaper.github.io/home-game-poker/';
 const READ_LABEL = { bluffs_big: 'bluff with big bets', always_stabs: 'bet whenever checked to', folds_to_pressure: 'fold under pressure', calls_everything: 'call everything', raise_means_monster: 'only raise with a very strong hand', big_means_strong: 'bet big when strong', snap_is_weak: 'act fast when weak', tight_player: 'only play the best hands' };
 
@@ -150,7 +150,7 @@ function renderLobby() {
   }
   // settings
   $('set-difficulty').value = S.difficulty; $('difficulty-label').textContent = difficultyName(S.difficulty);
-  $('set-seven').checked = S.sevenDeuce; $('set-blinds').checked = S.risingBlinds; $('set-testing').checked = S.testing;
+  $('set-seven').checked = S.sevenDeuce; $('set-testing').checked = S.testing;
   $('set-autodeal').checked = S.autoDeal; $('set-large').checked = !!S.largeText; document.body.classList.toggle('large', !!S.largeText); $('set-dealer').checked = !!S.showDealer; $('set-sound').checked = S.sound !== false; $('set-haptics').checked = S.haptics === true; $('set-coach').checked = !!S.coach; $('set-talk').value = S.talk ?? 'quiet'; $('set-rabbit').value = S.rabbit ?? 'bb'; $('set-speed').value = S.speed; $('set-name').value = S.humanName;
   const c = game.s.career;
   $('career').innerHTML = `Hands played: ${c.hands.toLocaleString()}<br>Net result: ${money(c.net)}<br>Tournaments: ${c.tourneys} (cashed ${c.cashes}, won ${c.wins})<br>Stakes from ${BACKER.name}: ${game.backer.stakes}${game.backer.owed ? ` (still owe ${money(game.backer.owed)})` : ''}<br>Players you know: ${game.s.roster.filter(r => r.relations?.[S.humanName]).length}`;
@@ -239,7 +239,6 @@ function bindLobby() {
   const S = new Proxy({}, { get: (_, k) => game.settings[k], set: (_, k, v) => { game.settings[k] = v; return true; } });   // always the current game's settings, also after "Start over"
   $('set-difficulty').oninput = e => { S.difficulty = +e.target.value; $('difficulty-label').textContent = difficultyName(S.difficulty); game.save(); };
   $('set-seven').onchange = e => { S.sevenDeuce = e.target.checked; game.save(); };
-  $('set-blinds').onchange = e => { S.risingBlinds = e.target.checked; game.save(); };
   $('set-testing').onchange = e => { S.testing = e.target.checked; game.save(); };
   $('set-dealer').onchange = e => { S.showDealer = e.target.checked; game.save(); };
   $('set-large').onchange = e => { S.largeText = e.target.checked; document.body.classList.toggle('large', S.largeText); game.save(); };
@@ -303,16 +302,51 @@ function bindLobby() {
 function confirmFar() {
   const F = game.farLevel(), seen = game.s.aliens?.length ? ' They remember you.' : '';
   modal(`<div class="eyebrow">Secret tournament</div><h2>${FAR_TABLE.name}</h2><p>${FAR_TABLE.blurb}${seen}</p>
-    <p>Six players, ${chipsFmt(1500)} chips each. No buy-in: the card was the invitation.<br>1st wins ${money(F.prizes[0])} · 2nd wins ${money(F.prizes[1])}.</p>
+    <p>No buy-in: the card was the invitation.<br>1st wins ${money(F.prizes[0])} · 2nd wins ${money(F.prizes[1])}.</p>
+    <div id="structure"></div>
     <button class="btn primary" data-act="go">Take a seat</button><button class="btn" data-act="no">Not tonight</button>`,
-  { go: () => startSitting('tourney', { level: 'far' }) });
+  { go: () => startSitting('tourney', { level: 'far', structure: keepStructure(pick()) }) });
+  const pick = structurePicker();
 }
 function confirmTourney(level) {
   const L = LADDER[level - 1];
   modal(`<div class="eyebrow">Level ${L.level} · ${esc(VENUES[L.level - 1].name)}</div><h2>${money(L.buyIn)} tournament</h2>
-    <p>Six players, ${chipsFmt(1500)} chips each${game.settings.risingBlinds ? ', blinds rise every ' + HANDS_PER_LEVEL + ' hands' : ', blinds stay the same'}.<br>1st wins ${money(L.prizes[0])} · 2nd wins ${money(L.prizes[1])}.<br>Opponents: ${skillName(L.skill).toLowerCase()}.</p>
+    <p>1st wins ${money(L.prizes[0])} · 2nd wins ${money(L.prizes[1])}.<br>Six players. Opponents: ${skillName(L.skill).toLowerCase()}.</p>
+    <div id="structure"></div>
     ${game.hasTicket(level) ? `<p>🎟 You won a free seat here by winning the level ${level - 1} tournament twice in a row.</p><button class="btn primary" data-act="free">Use your free seat</button>` : `<button class="btn primary" data-act="go">Pay ${money(L.buyIn)} and play</button>`}<button class="btn" data-act="no">Not now</button>`,
-  { go: () => startSitting('tourney', { level }), free: () => startSitting('tourney', { level, ticket: true }) });
+  { go: () => startSitting('tourney', { level, structure: keepStructure(pick()) }), free: () => startSitting('tourney', { level, ticket: true, structure: keepStructure(pick()) }) });
+  const pick = structurePicker();
+}
+/** the choice of how long a tournament runs, inside the sheet that starts one. Returns a function that says what's picked. */
+function structurePicker() {
+  let x = cleanStructure(game.settings.structure);
+  const host = $('structure'), seg = (key, label, list, on) => `<div class="seg" role="group" aria-label="${label}" style="--n:${list.length}">${list.map(([v, t]) => `<button type="button" data-${key}="${v}" aria-pressed="${v === on}">${t}</button>`).join('')}</div>`;
+  const draw = () => {
+    host.innerHTML = `${seg('kind', 'Length', [['quick', 'Quick'], ['standard', 'Standard'], ['long', 'Long'], ['custom', 'Custom']], x.kind)}
+      ${x.kind === 'custom' ? `<div class="seg-label">Starting chips</div>${seg('chips', 'Starting chips', CHIP_CHOICES.map(c => [c, chipsFmt(c)]), x.chips)}
+      <div class="seg-label">Hands before the blinds go up</div>${seg('every', 'Hands before the blinds go up', EVERY_CHOICES.map(e => [e, e || 'Never']), x.every)}` : ''}
+      <div class="structure-note" aria-live="polite">${structureText(x)}</div>`;
+    glossify(host.querySelector('.structure-note'));
+  };
+  host.onclick = e => {
+    const d = e.target.closest('.seg button')?.dataset; if (!d) return;
+    if (d.kind) x = d.kind === 'custom' ? { ...x, kind: 'custom' } : { kind: d.kind, ...PRESETS[d.kind] };   // Custom starts from whatever was picked before it
+    if (d.chips) x.chips = +d.chips;
+    if (d.every) x.every = +d.every;
+    draw();
+    host.querySelector(d.kind ? `[data-kind="${d.kind}"]` : d.chips ? `[data-chips="${d.chips}"]` : `[data-every="${d.every}"]`)?.focus({ preventScroll: true });
+  };
+  draw(); return () => x;
+}
+const keepStructure = x => { game.settings.structure = { ...x }; return x; };
+function structureText({ chips, every }) {
+  const n = LENGTHS[every][CHIP_CHOICES.indexOf(chips)], near = Math.round(n / 5) * 5;
+  const feel = !every ? 'This can run for hundreds of hands. You can stop and come back to it.'
+    : n < 55 ? 'Over quickly. The blinds soon eat into your chips, so you can\'t wait long for good cards.'
+    : n < 80 ? 'A steady pace, with some time to wait for good cards.'
+    : n < 110 ? 'Plenty of time to wait for good cards and get to know the other players.'
+    : 'A long night. Lots of time to wait, and to learn how everyone plays.';
+  return `<b>${chipsFmt(chips)} chips each</b> (${chips / 20} big blinds). ${every ? `The blinds go up every ${every} hands. Usually about ${near} hands until someone wins.` : 'The blinds stay at 10/20 and never go up.'}<br>${feel}`;
 }
 
 // ======================================================================= table setup
@@ -385,8 +419,8 @@ function setBlindsLabel() {
   const t = sit.table;
   let s = `Blinds ${fmt(t.sb)}/${fmt(t.bb)}`;
   if (sit.mode === 'tourney') {
-    const left = HANDS_PER_LEVEL - (sit.handsHere % HANDS_PER_LEVEL);
-    s += game.settings.risingBlinds && sit.blindLevel < BLIND_LEVELS.length - 1 ? ` · up in ${left}` : '';
+    const left = sit.blindsUpIn();
+    s += left ? ` · up in ${left}` : '';
     const ts = sit.tourneyState(); s = `${ts.alive} left · ` + s;
   }
   $('blinds').textContent = s;
@@ -520,7 +554,7 @@ function stackChips(s, v) {
   const host = $('seats'); if (!host || !STACK_OFF[s]) return;
   let el = $('stackchips-' + s);
   if (!el) { el = document.createElement('div'); el.className = 'stackchips'; el.id = 'stackchips-' + s; host.appendChild(el); const [x, y] = SEAT_POS[s], [dx, dy] = STACK_OFF[s]; el.style.left = `calc(${x}% + ${dx}px)`; el.style.top = `calc(${y}% + ${dy}px)`; }
-  const ref = sit.mode === 'cash' ? (sit.stake?.buyIn ?? 100 * sit.table.bb) : (sit.startStack ?? 1500);
+  const ref = sit.mode === 'cash' ? (sit.stake?.buyIn ?? 100 * sit.table.bb) : sit.structure.chips;
   const n = v > 0 ? Math.max(1, Math.min(32, Math.round(8 * v / ref))) : 0;
   if (el.dataset.n === String(n)) return;
   el.dataset.n = n;
@@ -614,7 +648,7 @@ function nextHand() {
 function startHand() {
   ui.busy = false;
   setBlindsLabel();
-  if (sit.mode === 'tourney' && game.settings.risingBlinds && sit.blindLevel < BLIND_LEVELS.length - 1 && HANDS_PER_LEVEL - (sit.handsHere % HANDS_PER_LEVEL) === 1) toast('Last hand at these blinds — they go up next hand.');
+  if (sit.blindsUpIn() === 1) toast('Last hand at these blinds — they go up next hand.');
   ui.handOver = false; ui.folded = new Set(); ui.fast = false; $('ffwd').classList.add('hidden');
   const T = sit.table; ui.undo = { stacks: T.stacks.slice(), dead: T.dead, deadFrom: { ...T.deadFrom } };
   const open = sit.open;
@@ -1165,7 +1199,7 @@ function showCoach(hand = ui?.lastCoachHand) {
 function handContext(ev) {
   if (sit.mode !== 'tourney') return { mode: 'cash' };
   return { mode: 'tourney', level: sit.level.level, prizes: sit.level.prizes, alive: ev.stacks.filter(x => x > 0).length,
-    toNext: game.settings.risingBlinds ? HANDS_PER_LEVEL - (sit.handsHere % HANDS_PER_LEVEL) : null };
+    toNext: sit.blindsUpIn() };
 }
 function showReview(hand, r) {
   const cards = cs => cs.map(c => cardHTML(c)).join('');

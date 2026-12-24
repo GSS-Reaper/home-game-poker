@@ -31,8 +31,18 @@ export const LADDER = LADDER_BUYINS.map((d, i) => ({
   skill: +(.22 + i * (.64 / (LADDER_BUYINS.length - 1))).toFixed(2), venue: VENUES[i].id,
 }));
 export const BLIND_LEVELS = [[10, 20], [15, 30], [25, 50], [50, 100], [75, 150], [100, 200], [150, 300], [200, 400], [300, 600], [400, 800], [600, 1200], [1000, 2000], [1500, 3000], [2000, 4000]];
-export const HANDS_PER_LEVEL = 10;
-export const TOURNEY_CHIPS = 1500;
+// how a tournament is set up: starting chips, and how many hands between blind raises (0 = they never go up).
+// Chosen when you enter (settings.structure), then fixed for that tournament (snap.structure). Money and prizes don't depend on it.
+export const CHIP_CHOICES = [1000, 1500, 2000, 3000, 4000], EVERY_CHOICES = [6, 8, 10, 15, 20, 0];
+export const PRESETS = { quick: { chips: 1500, every: 6 }, standard: { chips: 1500, every: 10 }, long: { chips: 3000, every: 15 } };
+export const HANDS_PER_LEVEL = PRESETS.standard.every, TOURNEY_CHIPS = PRESETS.standard.chips;
+// typical number of hands down to one winner, for each of CHIP_CHOICES (measured: node js/sim/length.js 600)
+export const LENGTHS = { 6: [39, 46, 51, 57, 61], 8: [48, 57, 62, 70, 77], 10: [55, 64, 70, 82, 91], 15: [71, 82, 92, 106, 118], 20: [84, 97, 108, 128, 142], 0: [241, 355, 413, 580, 819] };
+/** a setup that's safe to play, whatever was saved */
+export function cleanStructure(x) {
+  if (PRESETS[x?.kind]) return { kind: x.kind, ...PRESETS[x.kind] };
+  return CHIP_CHOICES.includes(x?.chips) && EVERY_CHOICES.includes(x?.every) ? { kind: 'custom', chips: x.chips, every: x.every } : { kind: 'standard', ...PRESETS.standard };
+}
 export const START_BANKROLL = 10000;     // $100
 export const INFUSION = 10000;           // (legacy) cookie jar
 export const BANKROLL_MULT = 3;          // bankroll rule: never sit down with more than a third of your bankroll (was a quarter until v2.27: too slow to climb)
@@ -46,7 +56,7 @@ export const money = c => {
 };
 export const chipsFmt = c => Math.round(c).toLocaleString('en-US');
 
-export const DEFAULT_SETTINGS = { sevenDeuce: true, risingBlinds: true, difficulty: .3, testing: true, speed: 1, humanName: 'You', autoDeal: false, showDealer: false, sound: true, talk: 'quiet', coach: true, rabbit: 'bb' };
+export const DEFAULT_SETTINGS = { sevenDeuce: true, structure: { kind: 'standard', ...PRESETS.standard }, difficulty: .3, testing: true, speed: 1, humanName: 'You', autoDeal: false, showDealer: false, sound: true, talk: 'quiet', coach: true, rabbit: 'bb' };
 
 export class Game {
   /** saved: what openStore() found (null for a new player) */
@@ -63,7 +73,12 @@ export class Game {
       s = { v: 2, bankroll: START_BANKROLL, infusions: 0, settings: { ...DEFAULT_SETTINGS }, ladder: { unlocked: 1, history: [] },
         roster: roster.map(c => ({ char: c })), lastSeen: {}, sessionCount: 0, lastPlayedAt: null, career: { hands: 0, net: 0, tourneys: 0, cashes: 0, wins: 0 }, current: null, book: {}, bookFrom: Date.now() };
     }
-    s.settings = { ...DEFAULT_SETTINGS, ...s.settings };
+    // before v2.39 the only choice was a switch: blinds go up, or never. Keep what they had, also for a tournament still going.
+    const was = s.settings?.risingBlinds === false ? { kind: 'custom', chips: TOURNEY_CHIPS, every: 0 } : null;
+    s.settings = { ...DEFAULT_SETTINGS, ...s.settings }; delete s.settings.risingBlinds;
+    if (was) s.settings.structure = was;
+    s.settings.structure = cleanStructure(s.settings.structure);
+    if (s.current?.snap?.mode === 'tourney' && !s.current.snap.structure) s.current.snap.structure = was ?? cleanStructure(null);
     if (!s.settings.coachIntro) { s.settings.coach = true; s.settings.coachIntro = true; }   // the coach starts switched on once, so it can be found
     if (s.ladder.unlocked > 12) s.ladder.unlocked = 12;
     // retire early random newcomers that have no matching face (only if you've barely met them)
@@ -332,7 +347,8 @@ export class Sitting {
       if (!snap) game.s.bankroll -= cfg.stake.buyIn;
       this.buyIns = snap ? snap.buyIns : cfg.stake.buyIn;
     } else {
-      stacks = players.map(() => TOURNEY_CHIPS); [sb, bb] = BLIND_LEVELS[0];
+      this.structure = cleanStructure(snap ? snap.structure : cfg.structure ?? S.structure);
+      stacks = players.map(() => this.structure.chips); [sb, bb] = BLIND_LEVELS[0];
       this.paid = snap ? (snap.paid ?? this.level.buyIn) : cfg.ticket && game.hasTicket(cfg.level) ? 0 : this.level.buyIn;
       if (!snap) { if (cfg.ticket && !this.paid) game.tickets[cfg.level]--; else game.s.bankroll -= this.paid; }
       this.blindLevel = snap ? snap.blindLevel : 0; this.finishOrder = snap ? snap.finishOrder.slice() : []; // seats in order of elimination
@@ -353,17 +369,19 @@ export class Sitting {
     game.s.current = snap ? game.s.current : { mode, startedAt: Date.now(), humanStack: mode === 'cash' ? cfg.stake.buyIn : null, buyIn: mode === 'tourney' ? this.paid : null };
     this.snapshot();
     game.save();
-    log?.session({ mode, cfg: mode === 'cash' ? cfg.stake : this.level, opponents: this.aps.map(a => ({ name: a.name, type: a.char.archLabel, skill: +a.skill.toFixed(2) })), venue: venueId, settings: S });
+    log?.session({ mode, cfg: mode === 'cash' ? cfg.stake : { ...this.level, structure: this.structure }, opponents: this.aps.map(a => ({ name: a.name, type: a.char.archLabel, skill: +a.skill.toFixed(2) })), venue: venueId, settings: S });
   }
   /** saved after every hand so the game can pick up where it left off if the phone closes the app */
   snapshot() {
     const t = this.table;
     if (!this.game.s.current) return;
     this.game.s.talkHeard = this.director.heard_.slice();
-    this.game.s.current.snap = { mode: this.mode, talk: this.director.toJSON(), stakeId: this.stake?.id ?? null, level: this.level?.level ?? null, names: this.aps.map(a => a.name),
+    this.game.s.current.snap = { mode: this.mode, talk: this.director.toJSON(), stakeId: this.stake?.id ?? null, level: this.level?.level ?? null, structure: this.structure ?? null, names: this.aps.map(a => a.name),
       stacks: t.stacks.slice(), button: t.button, sb: t.sb, bb: t.bb, blindLevel: this.blindLevel ?? 0, finishOrder: (this.finishOrder || []).slice(),
       handsHere: this.handsHere, paid: this.paid ?? null, buyIns: this.buyIns ?? 0, venueId: this.venueId, seen: [...(this.seen ?? [])], empty: { ...(this.empty ?? {}) }, dead: t.dead ?? 0, deadFrom: { ...(t.deadFrom ?? {}) }, gone: this.aps.filter(a => a.left).map(a => a.name), coach: this.coachNotes?.() ?? this.cfg.resume?.coach ?? null, at: Date.now() };
   }
+  /** hands until the blinds go up, counting the next one; null if they won't (cash, "never", or the top level) */
+  blindsUpIn() { const e = this.structure?.every; return e && this.blindLevel < BLIND_LEVELS.length - 1 ? e - (this.handsHere % e) : null; }
   get humanSeat() { return 0; }
   get humanStack() { return this.table.stacks[0]; }
 
@@ -383,7 +401,7 @@ export class Sitting {
 
   /** before each hand: rebuys (cash), blinds (tourney) */
   prepareHand() {
-    const t = this.table, S = this.game.settings;
+    const t = this.table;
     const notes = [];
     if (this.mode === 'cash') {
       for (let i = 1; i < t.n; i++) {
@@ -407,8 +425,9 @@ export class Sitting {
       if (notes.some(n => n.kind === 'join' || n.kind === 'leave')) { this.snapshot(); this.game.save(); }
     } else {
       for (const ap of this.aps) ap.tourney = { paid: 2 };
-      if (S.risingBlinds) {
-        const lvl = Math.min(BLIND_LEVELS.length - 1, Math.floor(this.handsHere / HANDS_PER_LEVEL));
+      const every = this.structure.every;
+      if (every || this.rushFrom != null) {
+        const lvl = Math.min(BLIND_LEVELS.length - 1, Math.floor(every ? this.handsHere / every : (this.handsHere - this.rushFrom) / HANDS_PER_LEVEL));
         if (lvl !== this.blindLevel) { this.blindLevel = lvl; const [sb, bb] = BLIND_LEVELS[lvl]; t.setBlinds(sb, bb, 0); notes.push({ seat: -1, kind: 'blinds', level: lvl, sb, bb, text: `Blinds go up: ${sb}/${bb}` }); }
       }
     }
@@ -483,6 +502,7 @@ export class Sitting {
   /** finish the tournament without the human (fast) after they bust */
   simulateRest() {
     const t = this.table, level = this.director.level; let guard = 0;
+    if (!this.structure.every) this.rushFrom = this.handsHere;   // without rising blinds the others could go on for a thousand hands
     this.director.level = 'off';                    // nobody is there to hear them
     while (t.stacks.filter(s => s > 0).length > 1 && guard++ < 3000) {
       this.prepareHand(); const startStacks = t.stacks.slice();

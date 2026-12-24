@@ -1,6 +1,6 @@
 // Closes the app at random moments of a hand, reopens it from what was saved, and checks the hand comes back the same.
 // Usage: node js/sim/reopen.js [hands] [seed]      run after any change to js/engine/ or to how games are saved
-import { Game, Sitting, CASH_STAKES, LADDER } from '../app/game.js';
+import { Game, Sitting, CASH_STAKES, LADDER, CHIP_CHOICES, EVERY_CHOICES } from '../app/game.js';
 import { RNG } from '../engine/cards.js';
 const ls={}; globalThis.localStorage={getItem:k=>ls[k]??null,setItem:(k,v)=>{ls[k]=String(v)},removeItem:k=>{delete ls[k]}};
 const N=+process.argv[2]||1500, rng=new RNG(+process.argv[3]||7); let bad={},n=0,re=0,left=0,forced=0,quit=0; const err=(k,x)=>{(bad[k]??={n:0,eg:x}).n++;};
@@ -10,7 +10,7 @@ const load=()=>new Game(JSON.parse(ls['hgp.v2.state']));
 const mk=(g,mode,cfg)=>{const s=new Sitting(g,mode,cfg,null);s.ev=[];s.table.listeners.push(e=>s.ev.push(lite(e)));return s};
 while(n<N){ let g=new Game(null); g.s.bankroll=5e7; g.s.ladder.unlocked=12; g.save();
   const cash=rng.next()<.5, level=1+rng.int(12), stake=CASH_STAKES[rng.int(CASH_STAKES.length)];
-  let sit=mk(g,cash?'cash':'tourney',cash?{stake}:{level});
+  let sit=mk(g,cash?'cash':'tourney',cash?{stake}:{level,structure:{kind:'custom',chips:CHIP_CHOICES[rng.int(5)],every:EVERY_CHOICES[rng.int(6)]}});
   for(let k=0;k<35&&n<N;k++){
     if(sit.humanStack<=0){ if(cash) sit.rebuyHuman(); else break; }
     if(!cash&&sit.tourneyState().over)break; sit.prepareHand(); if(sit.cleanedOut)break;
@@ -26,7 +26,7 @@ while(n<N){ let g=new Game(null); g.s.bankroll=5e7; g.s.ladder.unlocked=12; g.sa
           else if(!(res.place>=1&&res.place<=6))err('place',res);
         }
         const snap=g2.s.current?.snap; let g3=g2; if(!snap){g3=load(); /* the save above overwrote it */ sit=null; break;}
-        const s2=mk(g3,snap.mode,{stake:CASH_STAKES.find(x=>x.id===snap.stakeId),level:snap.level,resume:snap}); if(!s2.open)err('lost the hand');
+        const s2=mk(g3,snap.mode,{stake:CASH_STAKES.find(x=>x.id===snap.stakeId),level:snap.level,resume:snap}); if(!s2.open)err('lost the hand'); if(JSON.stringify(s2.structure)!==JSON.stringify(sit.structure))err('different setup',[sit.structure,s2.structure]);
         gen=s2.beginHand(); r=gen.next(); re++; s2.noteHand(before.length);
         const a=before.filter(x=>!x.includes('"chat"')||x.includes('"action"')), b=s2.ev.filter(x=>!x.includes('"chat"')||x.includes('"action"'));
         for(let i=0;i<Math.max(a.length,b.length);i++) if(a[i]!==b[i]){err('different event',[a[i],b[i]]);break}
