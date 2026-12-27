@@ -77,7 +77,7 @@ window.addEventListener('pagehide', () => { checkpoint(); noteOpenHand(); });
 setInterval(() => { if (typeof sit !== 'undefined' && sit && ui?.busy) checkpoint(); }, 4000);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const boot = Date.now(), STYLES_SINCE = Date.UTC(2026, 11, 19, 17);
-const VERSION = 'v2.40.0';
+const VERSION = 'v2.40.1';
 const APP_URL = 'https://gss-reaper.github.io/home-game-poker/';
 const READ_LABEL = { bluffs_big: 'bluff with big bets', always_stabs: 'bet whenever checked to', folds_to_pressure: 'fold under pressure', calls_everything: 'call everything', raise_means_monster: 'only raise with a very strong hand', big_means_strong: 'bet big when strong', snap_is_weak: 'act fast when weak', tight_player: 'only play the best hands' };
 
@@ -1401,9 +1401,9 @@ const DEVICE = (() => {
     app: !!navigator.standalone || matchMedia('(display-mode: standalone)').matches };
 })();
 function installSteps() {
-  const D = DEVICE, end = '<li>Open <b>AI Poker</b> from your Home screen.</li>', li = (...x) => `<ol class="steps">${x.join('')}</ol>`;
+  const D = DEVICE, end = '<li>Open <b>Adaptive Poker</b> from your Home screen.</li>', li = (...x) => `<ol class="steps">${x.join('')}</ol>`;
   if (D.ios) return li(D.inside ? '<li>Open this page in <b>Safari</b>.</li>' : '', '<li>Tap the <b>Share</b> button. If you don\'t see it, tap <b>•••</b> first.</li>',
-    '<li>Scroll down and tap <b>Add to Home Screen</b>, then <b>Add</b>.</li>', '<li>Open <b>AI Poker</b> from your Home Screen.</li>');
+    '<li>Scroll down and tap <b>Add to Home Screen</b>, then <b>Add</b>.</li>', '<li>Open <b>Adaptive Poker</b> from your Home Screen.</li>');
   if (D.samsung) return li('<li>Tap the menu button (<b>≡</b>) at the bottom right.</li>', '<li>Tap <b>Add page to</b>, then <b>Home screen</b>.</li>', '<li>Tap <b>Add</b> or <b>Install</b> to confirm.</li>', end);
   return li(D.inside ? '<li>Open this page in <b>Chrome</b>.</li>' : '', `<li>Tap your browser's menu button (<b>⋮</b>${D.firefox ? '' : ', at the top right in Chrome'}).</li>`,
     '<li>Tap <b>Add to Home screen</b>. Some phones say <b>Install app</b>.</li>', '<li>Tap <b>Install</b> to confirm.</li>', end);
@@ -1421,11 +1421,11 @@ function renderInstall() {
   const btn = '<button class="btn" data-install>Install</button>', or = '<p class="hint small ins-or">Or do it yourself:</p>';
   const show = !D.app && !window.claude && (installed || D.ios || D.android || one);
   card.classList.toggle('hidden', !show);
-  if (show) card.innerHTML = installed ? `<div class="row"><strong>Installed</strong></div><p class="hint small">Open <b>AI Poker</b> from your ${D.android ? 'Home screen or your ' : ''}list of apps. Your game is already in there.</p>`
+  if (show) card.innerHTML = installed ? `<div class="row"><strong>Installed</strong></div><p class="hint small">Open <b>Adaptive Poker</b> from your ${D.android ? 'Home screen or your ' : ''}list of apps. Your game is already in there.</p>`
     : `<div class="row"><strong>${D.ios ? 'Add to your Home Screen' : D.android ? 'Add to your Home screen' : 'Install on this computer'}</strong></div>
       <p class="hint small">It opens like any other app, full screen, even with no internet.${D.ios || D.inside ? '' : ' Your game comes with you.'}</p>${one ? btn : ''}${D.ios || D.android ? (one ? or : '') + installSteps() : ''}
       ${D.ios || D.inside ? '<p class="hint small"><b>The app starts a new game.</b> To bring this one along, tap <b>Save a backup</b> further down this page first. Then open the app, go to Settings and tap <b>Restore</b>.</p>' : ''}`;
-  if (wel) wel.innerHTML = installed ? '<h3>Installed</h3><p>You\'ll find <b>AI Poker</b> on your Home screen or in your list of apps. You can start here or there. It\'s the same game.</p>'
+  if (wel) wel.innerHTML = installed ? '<h3>Installed</h3><p>You\'ll find <b>Adaptive Poker</b> on your Home screen or in your list of apps. You can start here or there. It\'s the same game.</p>'
     : `<h3>Keep it on your phone</h3><p>Add the game to your Home screen and it opens like any other app, full screen, even with no internet. You can do it now or after you've played. Your game comes with you either way.</p>
       ${one ? btn + or : ''}${installSteps()}<p class="small">These steps are also in Settings.</p>`;
 }
