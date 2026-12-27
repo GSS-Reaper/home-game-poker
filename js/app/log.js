@@ -95,7 +95,7 @@ export class Log {
   // step 1 (slow, can wait on the database): build the file
   async prepareExport(extra = {}) {
     const entries = await this.all();
-    const text = JSON.stringify({ exportedAt: new Date().toISOString(), app: 'Home Game Poker v2', ...extra, entries });
+    const text = JSON.stringify({ exportedAt: new Date().toISOString(), app: 'Adaptive AI Poker v2', ...extra, entries });
     const name = `poker-logs-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.txt`;
     const file = new File([text], name, { type: 'text/plain' });
     return { text, name, file, hands: entries.filter(e => e.kind === 'hand').length, kb: Math.round(text.length / 1024) };

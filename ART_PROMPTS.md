@@ -1,4 +1,4 @@
-# Art prompts for Home Game Poker
+# Art prompts for Adaptive AI Poker
 
 How to use (ChatGPT or Gemini):
 1. Start a NEW chat. Paste the **style line** below first and say "Use this style for every image I ask for in this chat."

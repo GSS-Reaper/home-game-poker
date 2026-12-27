@@ -77,7 +77,7 @@ window.addEventListener('pagehide', () => { checkpoint(); noteOpenHand(); });
 setInterval(() => { if (typeof sit !== 'undefined' && sit && ui?.busy) checkpoint(); }, 4000);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const boot = Date.now(), STYLES_SINCE = Date.UTC(2026, 11, 19, 17);
-const VERSION = 'v2.39.0';
+const VERSION = 'v2.40.0';
 const APP_URL = 'https://gss-reaper.github.io/home-game-poker/';
 const READ_LABEL = { bluffs_big: 'bluff with big bets', always_stabs: 'bet whenever checked to', folds_to_pressure: 'fold under pressure', calls_everything: 'call everything', raise_means_monster: 'only raise with a very strong hand', big_means_strong: 'bet big when strong', snap_is_weak: 'act fast when weak', tight_player: 'only play the best hands' };
 
@@ -268,17 +268,17 @@ function bindLobby() {
     });
   };
   $('btn-share').onclick = async () => {
-    const text = 'Come play Home Game Poker with me. Open this on your phone and it will show you how to add it to your Home Screen. (On an iPhone, use Safari.)';
+    const text = 'Come play Adaptive AI Poker with me. Open this on your phone and it will show you how to add it to your Home Screen. (On an iPhone, use Safari.)';
     try {
-      if (navigator.share) await navigator.share({ title: 'Home Game Poker', text, url: APP_URL });
+      if (navigator.share) await navigator.share({ title: 'Adaptive AI Poker', text, url: APP_URL });
       else { await navigator.clipboard.writeText(APP_URL); toast('Link copied. Paste it into a message.'); }
     } catch (e) { if (e.name !== 'AbortError') modal(`<h2>Share this link</h2><p style="user-select:text;-webkit-user-select:text;word-break:break-all">${APP_URL}</p><button class="btn primary" data-act="ok">Done</button>`, {}); }
   };
   // a copy of the whole game as a file: for a new phone, or if this one ever loses it
   $('btn-backup').onclick = async () => {
-    const day = new Date().toISOString().slice(0, 10), f = new File([JSON.stringify({ app: 'Home Game Poker backup', version: VERSION, at: Date.now(), state: game.s })], `home-game-backup-${day}.txt`, { type: 'text/plain' });
+    const day = new Date().toISOString().slice(0, 10), f = new File([JSON.stringify({ app: 'Adaptive AI Poker backup', version: VERSION, at: Date.now(), state: game.s })], `adaptive-ai-poker-backup-${day}.txt`, { type: 'text/plain' });
     try {
-      if (navigator.canShare?.({ files: [f] })) await navigator.share({ files: [f], title: 'Home Game Poker backup' });
+      if (navigator.canShare?.({ files: [f] })) await navigator.share({ files: [f], title: 'Adaptive AI Poker backup' });
       else { const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10000); }
       toast('Backup made. Keep it somewhere safe, like iCloud Drive.');
     } catch (e) { if (e.name !== 'AbortError') toast('Couldn\'t make the backup: ' + e.message); }
@@ -288,7 +288,7 @@ function bindLobby() {
     const file = e.target.files?.[0]; e.target.value = ''; if (!file) return;
     let j = null; try { j = JSON.parse(await file.text()); } catch { }
     const s = j?.state, ok = s && Array.isArray(s.roster) && s.roster.length > 4 && s.roster.every(r => r?.char?.name) && Number.isFinite(s.bankroll) && s.ladder?.history && s.career && s.settings;
-    if (!ok) return toast('That file isn\'t a Home Game Poker backup.');
+    if (!ok) return toast('That file isn\'t a Adaptive AI Poker backup.');
     const when = j.at ?? Date.parse(j.exportedAt) ?? s.savedAt;
     modal(`<h2>Restore this backup?</h2><p>${when ? `From ${esc(new Date(when).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }))}. ` : ''}Bankroll ${money(s.bankroll)}, ${Number(s.career.hands || 0).toLocaleString()} hands played, ${s.roster.length} players.</p>
       <p>It replaces the game on this phone (bankroll ${money(game.bankroll)}, ${game.s.career.hands.toLocaleString()} hands).</p>
@@ -1401,9 +1401,9 @@ const DEVICE = (() => {
     app: !!navigator.standalone || matchMedia('(display-mode: standalone)').matches };
 })();
 function installSteps() {
-  const D = DEVICE, end = '<li>Open <b>Home Game</b> from your Home screen.</li>', li = (...x) => `<ol class="steps">${x.join('')}</ol>`;
+  const D = DEVICE, end = '<li>Open <b>AI Poker</b> from your Home screen.</li>', li = (...x) => `<ol class="steps">${x.join('')}</ol>`;
   if (D.ios) return li(D.inside ? '<li>Open this page in <b>Safari</b>.</li>' : '', '<li>Tap the <b>Share</b> button. If you don\'t see it, tap <b>•••</b> first.</li>',
-    '<li>Scroll down and tap <b>Add to Home Screen</b>, then <b>Add</b>.</li>', '<li>Open <b>Home Game</b> from your Home Screen.</li>');
+    '<li>Scroll down and tap <b>Add to Home Screen</b>, then <b>Add</b>.</li>', '<li>Open <b>AI Poker</b> from your Home Screen.</li>');
   if (D.samsung) return li('<li>Tap the menu button (<b>≡</b>) at the bottom right.</li>', '<li>Tap <b>Add page to</b>, then <b>Home screen</b>.</li>', '<li>Tap <b>Add</b> or <b>Install</b> to confirm.</li>', end);
   return li(D.inside ? '<li>Open this page in <b>Chrome</b>.</li>' : '', `<li>Tap your browser's menu button (<b>⋮</b>${D.firefox ? '' : ', at the top right in Chrome'}).</li>`,
     '<li>Tap <b>Add to Home screen</b>. Some phones say <b>Install app</b>.</li>', '<li>Tap <b>Install</b> to confirm.</li>', end);
@@ -1421,11 +1421,11 @@ function renderInstall() {
   const btn = '<button class="btn" data-install>Install</button>', or = '<p class="hint small ins-or">Or do it yourself:</p>';
   const show = !D.app && !window.claude && (installed || D.ios || D.android || one);
   card.classList.toggle('hidden', !show);
-  if (show) card.innerHTML = installed ? `<div class="row"><strong>Installed</strong></div><p class="hint small">Open <b>Home Game</b> from your ${D.android ? 'Home screen or your ' : ''}list of apps. Your game is already in there.</p>`
+  if (show) card.innerHTML = installed ? `<div class="row"><strong>Installed</strong></div><p class="hint small">Open <b>AI Poker</b> from your ${D.android ? 'Home screen or your ' : ''}list of apps. Your game is already in there.</p>`
     : `<div class="row"><strong>${D.ios ? 'Add to your Home Screen' : D.android ? 'Add to your Home screen' : 'Install on this computer'}</strong></div>
       <p class="hint small">It opens like any other app, full screen, even with no internet.${D.ios || D.inside ? '' : ' Your game comes with you.'}</p>${one ? btn : ''}${D.ios || D.android ? (one ? or : '') + installSteps() : ''}
       ${D.ios || D.inside ? '<p class="hint small"><b>The app starts a new game.</b> To bring this one along, tap <b>Save a backup</b> further down this page first. Then open the app, go to Settings and tap <b>Restore</b>.</p>' : ''}`;
-  if (wel) wel.innerHTML = installed ? '<h3>Installed</h3><p>You\'ll find <b>Home Game</b> on your Home screen or in your list of apps. You can start here or there. It\'s the same game.</p>'
+  if (wel) wel.innerHTML = installed ? '<h3>Installed</h3><p>You\'ll find <b>AI Poker</b> on your Home screen or in your list of apps. You can start here or there. It\'s the same game.</p>'
     : `<h3>Keep it on your phone</h3><p>Add the game to your Home screen and it opens like any other app, full screen, even with no internet. You can do it now or after you've played. Your game comes with you either way.</p>
       ${one ? btn + or : ''}${installSteps()}<p class="small">These steps are also in Settings.</p>`;
 }
@@ -1437,7 +1437,7 @@ document.addEventListener('click', e => { if (e.target.closest?.('[data-install]
  *  app keeps its own separate save (a game started in Safari would be left behind). The same goes for a page opened inside
  *  another app. On Android the save is shared with the browser, so they can install whenever they like. Shown until they start. */
 function welcome(here = false) {
-  const D = DEVICE, intro = `<div class="eyebrow">Welcome</div><h2>Home Game Poker</h2>`;
+  const D = DEVICE, intro = `<div class="eyebrow">Welcome</div><h2 class="wel-title">Adaptive AI Poker</h2><div class="wel-tag">You play. They learn.</div>`;
   if ((D.ios || D.inside) && !D.app && !here) {
     modal(`${intro}<p>Put it on your Home Screen first. It takes a few seconds, and then it works like any other app, even with no internet.</p>
       ${installSteps()}

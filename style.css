@@ -627,3 +627,5 @@ body.large .purse-btn { font-size: 14px; } body.large .pu-level p, body.large #s
 .seg-label { text-align: left; font-size: 13px; color: var(--muted); margin: 12px 2px 5px; }
 .modal-card .structure-note { color: var(--muted); font-size: 14px; line-height: 1.45; margin: 12px 0 14px; min-height: 6em; }
 .structure-note b { color: var(--text); }
+/* welcome: the line under the name */
+.wel-title { margin-bottom: 2px; } .wel-tag { color: var(--accent); font-family: 'Playfair', Georgia, serif; font-size: 18px; margin-bottom: 12px; }

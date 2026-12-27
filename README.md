@@ -1,4 +1,4 @@
-# Home Game Poker
+# Adaptive AI Poker
 
 No-limit hold'em against artificial players who act like real people: they have personalities, moods and grudges, they make human mistakes, and they remember you and adapt to how you play.
 

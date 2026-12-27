@@ -1,6 +1,6 @@
 {
-  "name": "Home Game Poker",
-  "short_name": "Home Game",
+  "name": "Adaptive AI Poker",
+  "short_name": "AI Poker",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
